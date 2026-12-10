@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Loader2, RotateCcw } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Image as ImageIcon,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   AuthUserSummary,
   checkUsernameAvailabilityRequest,
@@ -9,9 +17,11 @@ import {
   saveLocalCosmetics,
   validateUsernameFormat,
 } from '../../data/guestDefaults';
+import { resolveAvatarImageSrc } from '../../data/assets';
 import { toPersianDigits } from '../../theme/tokens';
 import { UserProfile } from '../../types/platform';
 import {
+  PROFILE_AVATAR_OPTIONS,
   applyLocalProfileEdit,
   applyServerProfileUpdate,
   normalizeAvatarCode,
@@ -34,6 +44,18 @@ type ServerCheckState =
   | { status: 'taken'; message: string }
   | { status: 'error'; message: string };
 
+type AvatarCollectionTab = 'all' | 'royal' | 'mythic' | 'urban';
+
+const AVATAR_COLLECTION_TABS: readonly {
+  id: AvatarCollectionTab;
+  label: string;
+}[] = [
+  { id: 'all', label: 'همه آواتارها' },
+  { id: 'royal', label: 'شاهنشاهی' },
+  { id: 'mythic', label: 'اسطوره‌ای' },
+  { id: 'urban', label: 'مدرن ایرانی' },
+];
+
 const MAX_BIO_LENGTH = 160;
 
 export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
@@ -48,6 +70,9 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
   const [draftAvatar, setDraftAvatar] = useState<UserProfile['avatarCode']>(
     profile.avatarCode
   );
+  const [clearCustomAvatar, setClearCustomAvatar] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [avatarTab, setAvatarTab] = useState<AvatarCollectionTab>('all');
   const [draftBio, setDraftBio] = useState(initialBio);
   const [formatError, setFormatError] = useState<string | null>(null);
   const [serverCheck, setServerCheck] = useState<ServerCheckState>({
@@ -78,6 +103,7 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
     }
     setDraftName(profile.username);
     setDraftAvatar(profile.avatarCode);
+    setClearCustomAvatar(false);
     setDraftBio(incomingBio);
     setFormatError(null);
     setServerCheck({ status: 'idle' });
@@ -99,12 +125,27 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
   const nameChanged =
     cleanedDraft.toLowerCase() !== profile.username.toLowerCase() ||
     cleanedDraft !== profile.username;
-  const avatarChanged = draftAvatar !== profile.avatarCode;
+  const avatarChanged =
+    draftAvatar !== profile.avatarCode ||
+    (clearCustomAvatar && Boolean(profile.customAvatarUrl));
   const bioChanged = cleanedBio !== currentBio;
   const hasChanges = nameChanged || avatarChanged || bioChanged;
 
   const activeFrameId =
     profile.equippedAvatarFrameId ?? profile.equippedSlots?.avatar_frame ?? null;
+
+  const previewCustomAvatarUrl = clearCustomAvatar
+    ? null
+    : profile.customAvatarUrl;
+
+  const selectedAvatarMeta =
+    PROFILE_AVATAR_OPTIONS.find((item) => item.code === draftAvatar) ??
+    PROFILE_AVATAR_OPTIONS[0];
+
+  const visibleAvatarOptions =
+    avatarTab === 'all'
+      ? PROFILE_AVATAR_OPTIONS
+      : PROFILE_AVATAR_OPTIONS.filter((item) => item.collection === avatarTab);
 
   // Strictly display 6-digit numeric account code — never raw UUID
   const displayAccountCode =
@@ -203,6 +244,14 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
     }
   };
 
+  const handleSelectAvatarCode = (code: UserProfile['avatarCode']) => {
+    setDraftAvatar(code);
+    setClearCustomAvatar(true);
+    setSubmitError(null);
+    setSavedNotice(null);
+    setAvatarPickerOpen(false);
+  };
+
   const handleResetDraft = () => {
     if (saving) return;
     if (checkTimerRef.current) window.clearTimeout(checkTimerRef.current);
@@ -239,6 +288,9 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
 
     setSaving(true);
     try {
+      if (clearCustomAvatar && profile.customAvatarUrl) {
+        saveLocalCosmetics({ customAvatarUrl: null });
+      }
       if (authUser) {
         const res = await updateAccountProfileRequest({
           username: cleanedDraft,
@@ -260,7 +312,11 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
           bio: persistedBio,
         };
         onAuthChange(res.user);
-        onUpdateProfile((prev) => applyServerProfileUpdate(prev, res.user!));
+        onUpdateProfile((prev) => ({
+          ...applyServerProfileUpdate(prev, res.user!),
+          ...(clearCustomAvatar ? { customAvatarUrl: null } : {}),
+        }));
+        setClearCustomAvatar(false);
         setSavedNotice(res.message ?? 'تغییرات پروفایل روی سرور ذخیره شد.');
         setServerCheck({ status: 'idle' });
       } else {
@@ -271,10 +327,17 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
           avatarCode: nextAvatar,
           bio: cleanedBio,
         };
-        saveLocalCosmetics({ bio: cleanedBio });
-        onUpdateProfile((prev) =>
-          applyLocalProfileEdit(prev, nextDraft, nextAvatar, cleanedBio)
-        );
+        saveLocalCosmetics({
+          username: nextDraft,
+          avatarCode: nextAvatar,
+          bio: cleanedBio,
+          ...(clearCustomAvatar ? { customAvatarUrl: null } : {}),
+        });
+        onUpdateProfile((prev) => ({
+          ...applyLocalProfileEdit(prev, nextDraft, nextAvatar, cleanedBio),
+          ...(clearCustomAvatar ? { customAvatarUrl: null } : {}),
+        }));
+        setClearCustomAvatar(false);
         setSavedNotice('تغییرات پروفایل شما با موفقیت ذخیره شد.');
         setServerCheck({ status: 'idle' });
       }
@@ -302,8 +365,8 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
       className="max-w-lg mx-auto space-y-5"
       data-testid="profile-edit-form"
     >
-      {/* Live Preview — displays player's actual custom avatar + equipped frame & 6-digit account code */}
-      <section className="rounded-2xl theme-subcard border p-4 space-y-3">
+      {/* Live Preview + Prominent Avatar Selection Trigger */}
+      <section className="rounded-2xl theme-subcard border p-4 space-y-3.5">
         <div className="flex items-center justify-between text-[11px] theme-muted">
           <span className="font-bold">پیش‌نمایش پروفایل</span>
           {hasChanges && (
@@ -311,13 +374,24 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
           )}
         </div>
         <div className="flex items-center gap-3.5">
-          <FramedPlayerAvatar
-            avatarCode={draftAvatar}
-            customAvatarUrl={profile.customAvatarUrl}
-            username={cleanedDraft || profile.username}
-            avatarFrameId={activeFrameId}
-            size="lg"
-          />
+          <button
+            type="button"
+            onClick={() => setAvatarPickerOpen(true)}
+            aria-label="تغییر آواتار"
+            className="relative group shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AE58] cursor-pointer"
+          >
+            <FramedPlayerAvatar
+              avatarCode={draftAvatar}
+              customAvatarUrl={previewCustomAvatarUrl}
+              username={cleanedDraft || profile.username}
+              avatarFrameId={activeFrameId}
+              size="lg"
+            />
+            <span className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-[#D4AE58] text-[#0B1528] border-2 border-[#0E1E1A] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+              <ImageIcon className="w-3 h-3" />
+            </span>
+          </button>
+
           <div className="min-w-0 flex-1 space-y-0.5">
             <div
               dir="ltr"
@@ -336,12 +410,36 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
                 #{displayAccountCode}
               </code>
             </div>
+            <div className="text-[11px] theme-accent-gold font-bold pt-0.5">
+              آواتار: {selectedAvatarMeta.label}
+            </div>
             {cleanedBio && (
               <p className="text-xs theme-muted line-clamp-2 pt-0.5 leading-relaxed">
                 {cleanedBio}
               </p>
             )}
           </div>
+        </div>
+
+        {/* Dedicated Choose Avatar Button */}
+        <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold theme-heading">
+              آواتارهای ایرانی کلکسیونی
+            </p>
+            <p className="text-[11px] theme-muted truncate">
+              {toPersianDigits(12)} نگاره اختصاصی ایرانی با سبک NFT
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAvatarPickerOpen(true)}
+            data-testid="open-avatar-picker-btn"
+            className="shrink-0 min-h-[38px] px-3.5 rounded-xl bg-gradient-to-b from-[#F0CE77] to-[#C89B3C] hover:brightness-105 text-[#0B1528] text-xs font-black inline-flex items-center gap-1.5 shadow-[0_6px_16px_rgba(200,155,60,0.28)] transition-all cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>انتخاب آواتار</span>
+          </button>
         </div>
       </section>
 
@@ -502,6 +600,125 @@ export const ProfileEditView: React.FC<ProfileEditViewProps> = ({
           <span>لغو تغییرات</span>
         </button>
       </div>
+
+      {/* Iranian NFT Avatar Picker Modal */}
+      {avatarPickerOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="انتخاب آواتار"
+          data-testid="avatar-picker-modal"
+          onClick={() => setAvatarPickerOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[86dvh] flex flex-col rounded-3xl theme-panel border border-[#D4AE58]/40 shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-black theme-heading flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#E6C167]" />
+                  <span>گالری آواتارهای ایرانی</span>
+                </h3>
+                <p className="text-[11px] theme-muted mt-0.5">
+                  یک آواتار کلکسیونی ایرانی انتخاب کن تا در پروفایل و میز بازی نمایش داده شود.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAvatarPickerOpen(false)}
+                aria-label="بستن گالری آواتار"
+                data-testid="close-avatar-picker-btn"
+                className="w-9 h-9 rounded-xl theme-subcard border flex items-center justify-center theme-muted hover:theme-heading cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Collection Filter Tabs */}
+            <div className="px-5 py-3 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {AVATAR_COLLECTION_TABS.map((tab) => {
+                const active = avatarTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setAvatarTab(tab.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#D4AE58] text-[#0B1528]'
+                        : 'theme-subcard border theme-muted hover:theme-heading'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Avatar Grid */}
+            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {visibleAvatarOptions.map((option) => {
+                const isSelected = draftAvatar === option.code && !previewCustomAvatarUrl;
+                const imgSrc = resolveAvatarImageSrc(option.code);
+
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    data-testid={`avatar-option-${option.code}`}
+                    onClick={() => handleSelectAvatarCode(option.code)}
+                    className={`group relative rounded-2xl p-2.5 border text-right transition-all cursor-pointer flex flex-col gap-2 ${
+                      isSelected
+                        ? 'border-[#E6C167] bg-[#D4AE58]/15 ring-2 ring-[#E6C167]/40'
+                        : 'theme-subcard hover:border-[#D4AE58]/50'
+                    }`}
+                  >
+                    <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#0E1E2E] border border-white/10 flex items-center justify-center">
+                      {imgSrc ? (
+                        <img
+                          src={imgSrc}
+                          alt={option.label}
+                          loading="eager"
+                          decoding="async"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <span className="text-3xl font-black text-[#F8F3E6] uppercase">
+                          {(cleanedDraft || profile.username).slice(0, 1) || 'A'}
+                        </span>
+                      )}
+
+                      {option.isNft && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[#F3D179] text-[9px] font-black tracking-wider border border-[#D4AE58]/40">
+                          NFT
+                        </span>
+                      )}
+
+                      {isSelected && (
+                        <span className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-[#10B981] text-white flex items-center justify-center shadow-lg">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 px-0.5">
+                      <div className="text-xs font-black theme-heading truncate">
+                        {option.label}
+                      </div>
+                      <div className="text-[10px] theme-muted truncate">
+                        {option.caption}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 };

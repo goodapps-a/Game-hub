@@ -12,15 +12,42 @@ import pasoorArtLightImg from '../../assets/images/opt/pasoor_light.jpg';
 import hokmTableTraditionalImg from '../../assets/images/opt/hokm_table_emerald_pro.jpg';
 import hokmTableLapisImg from '../../assets/images/opt/hokm_table_lapis.jpg';
 import hokmTableRubyImg from '../../assets/images/opt/hokm_table_ruby.jpg';
+import hokmTablePersepolisImg from '../../assets/images/opt/hokm_table_persepolis.webp';
+import hokmTableNeyshaburImg from '../../assets/images/opt/hokm_table_neyshabur.webp';
+import hokmTableSassanidImg from '../../assets/images/opt/hokm_table_sassanid.webp';
+import hokmTableCarpetImg from '../../assets/images/opt/hokm_table_carpet.webp';
+import hokmTableKhatamImg from '../../assets/images/opt/hokm_table_khatam.webp';
+import hokmTableFinGardenImg from '../../assets/images/opt/hokm_table_fin_garden.webp';
+import bannerPersepolisStormImg from '../../assets/images/opt/banner_persepolis_storm.webp';
 import shopChestGoldImg from '../../assets/images/opt/chest_gold.jpg';
 import shopChestGemImg from '../../assets/images/opt/chest_gem.jpg';
+import shopBadgeHakemImg from '../../assets/images/opt/shop_badge_hakem.webp';
+import shopBadgeCypressImg from '../../assets/images/opt/shop_badge_cypress.webp';
+import shopFrameArchImg from '../../assets/images/opt/shop_frame_arch.webp';
+import shopFxGoldSweepImg from '../../assets/images/opt/shop_fx_gold_sweep.webp';
+import shopFxKotSealImg from '../../assets/images/opt/shop_fx_kot_seal.webp';
+import shopFxTurquoiseCutImg from '../../assets/images/opt/shop_fx_turquoise_cut.webp';
 
-import userAvatarImg from '../../assets/images/avatars/user.jpg';
-import avatarParvinImg from '../../assets/images/avatars/parvin.jpg';
-import avatarSohrabImg from '../../assets/images/avatars/sohrab.jpg';
-import avatarFarhadImg from '../../assets/images/avatars/farhad.jpg';
-import avatarNegarImg from '../../assets/images/avatars/negar.jpg';
-import avatarKeyvanImg from '../../assets/images/avatars/keyvan.jpg';
+import nftRostamImg from '../../assets/images/avatars/nft_rostam.jpg';
+import nftQueenImg from '../../assets/images/avatars/nft_queen.jpg';
+import nftPrinceImg from '../../assets/images/avatars/nft_prince.jpg';
+import nftFalconerImg from '../../assets/images/avatars/nft_falconer.jpg';
+import nftLionImg from '../../assets/images/avatars/nft_lion.jpg';
+import nftCheetahImg from '../../assets/images/avatars/nft_cheetah.jpg';
+import nftSimurghImg from '../../assets/images/avatars/nft_simurgh.jpg';
+import nftGuardianImg from '../../assets/images/avatars/nft_guardian.jpg';
+import nftTehranImg from '../../assets/images/avatars/nft_tehran.jpg';
+import nftPoetImg from '../../assets/images/avatars/nft_poet.jpg';
+import nftDarvishImg from '../../assets/images/avatars/nft_darvish.jpg';
+import nftQajarImg from '../../assets/images/avatars/nft_qajar.jpg';
+import nftCyrusImg from '../../assets/images/avatars/nft_cyrus.jpg';
+import nftAnahitaImg from '../../assets/images/avatars/nft_anahita.jpg';
+import nftKavehImg from '../../assets/images/avatars/nft_kaveh.jpg';
+import nftHafezImg from '../../assets/images/avatars/nft_hafez.jpg';
+import nftParthianImg from '../../assets/images/avatars/nft_parthian.jpg';
+import nftHomaImg from '../../assets/images/avatars/nft_homa.jpg';
+import nftShirinImg from '../../assets/images/avatars/nft_shirin.jpg';
+import nftPahlavanImg from '../../assets/images/avatars/nft_pahlavan.jpg';
 
 import aceSpadesCardImg from '../../assets/images/cards/ace_spades.jpg';
 import kingRedCardImg from '../../assets/images/cards/king_red.jpg';
@@ -47,6 +74,7 @@ export const PLATFORM_ASSETS = {
   profileBannerRoyal: profileBannerRoyalImg,
   profileBannerGarden: profileBannerGardenImg,
   profileBannerRuby: profileBannerRubyImg,
+  bannerPersepolisStorm: bannerPersepolisStormImg,
   chessArt: chessArtImg,
   chessArtLight: chessArtLightImg,
   backgammonArt: backgammonArtImg,
@@ -58,15 +86,83 @@ export const PLATFORM_ASSETS = {
   hokmTableTraditional: hokmTableTraditionalImg,
   hokmTableLapis: hokmTableLapisImg,
   hokmTableRuby: hokmTableRubyImg,
+  hokmTablePersepolis: hokmTablePersepolisImg,
+  hokmTableNeyshabur: hokmTableNeyshaburImg,
+  hokmTableSassanid: hokmTableSassanidImg,
+  hokmTableCarpet: hokmTableCarpetImg,
+  hokmTableKhatam: hokmTableKhatamImg,
+  hokmTableFinGarden: hokmTableFinGardenImg,
   shopChestGold: shopChestGoldImg,
   shopChestGem: shopChestGemImg,
-  userAvatar: userAvatarImg,
-  avatarParvin: avatarParvinImg,
-  avatarSohrab: avatarSohrabImg,
-  avatarFarhad: avatarFarhadImg,
-  avatarNegar: avatarNegarImg,
-  avatarKeyvan: avatarKeyvanImg,
+  shopBadgeHakem: shopBadgeHakemImg,
+  shopBadgeCypress: shopBadgeCypressImg,
+  shopFrameArch: shopFrameArchImg,
+  shopFxGoldSweep: shopFxGoldSweepImg,
+  shopFxKotSeal: shopFxKotSealImg,
+  shopFxTurquoiseCut: shopFxTurquoiseCutImg,
+  // All default player & bot avatars now use bespoke Iranian NFT collectibles
+  userAvatar: nftRostamImg,
+  avatarParvin: nftAnahitaImg,
+  avatarSohrab: nftCyrusImg,
+  avatarFarhad: nftKavehImg,
+  avatarNegar: nftShirinImg,
+  avatarKeyvan: nftParthianImg,
+  nftRostam: nftRostamImg,
+  nftQueen: nftQueenImg,
+  nftPrince: nftPrinceImg,
+  nftFalconer: nftFalconerImg,
+  nftLion: nftLionImg,
+  nftCheetah: nftCheetahImg,
+  nftSimurgh: nftSimurghImg,
+  nftGuardian: nftGuardianImg,
+  nftTehran: nftTehranImg,
+  nftPoet: nftPoetImg,
+  nftDarvish: nftDarvishImg,
+  nftQajar: nftQajarImg,
+  nftCyrus: nftCyrusImg,
+  nftAnahita: nftAnahitaImg,
+  nftKaveh: nftKavehImg,
+  nftHafez: nftHafezImg,
+  nftParthian: nftParthianImg,
+  nftHoma: nftHomaImg,
+  nftShirin: nftShirinImg,
+  nftPahlavan: nftPahlavanImg,
 } as const;
+
+export const AVATAR_IMAGE_MAP: Readonly<Record<string, string>> = {
+  // Legacy avatar codes map seamlessly to Iranian NFT avatars (zero real-photo legacy faces)
+  portrait: nftRostamImg,
+  shamsa: nftAnahitaImg,
+  turquoise: nftCyrusImg,
+  jade: nftKavehImg,
+  lapis: nftParthianImg,
+  // 20 Exclusive Iranian NFT Collectible Avatars
+  nft_rostam: nftRostamImg,
+  nft_queen: nftQueenImg,
+  nft_prince: nftPrinceImg,
+  nft_falconer: nftFalconerImg,
+  nft_cyrus: nftCyrusImg,
+  nft_anahita: nftAnahitaImg,
+  nft_kaveh: nftKavehImg,
+  nft_hafez: nftHafezImg,
+  nft_lion: nftLionImg,
+  nft_cheetah: nftCheetahImg,
+  nft_simurgh: nftSimurghImg,
+  nft_guardian: nftGuardianImg,
+  nft_homa: nftHomaImg,
+  nft_parthian: nftParthianImg,
+  nft_tehran: nftTehranImg,
+  nft_poet: nftPoetImg,
+  nft_darvish: nftDarvishImg,
+  nft_qajar: nftQajarImg,
+  nft_shirin: nftShirinImg,
+  nft_pahlavan: nftPahlavanImg,
+};
+
+export function resolveAvatarImageSrc(avatarCode?: string | null): string {
+  if (!avatarCode) return nftRostamImg;
+  return AVATAR_IMAGE_MAP[avatarCode] ?? nftRostamImg;
+}
 
 export const CARD_ART_ASSETS = {
   aceSpades: aceSpadesCardImg,
@@ -81,11 +177,10 @@ export const CARD_ART_ASSETS = {
 } as const;
 
 /**
- * Persistent in-memory decoded image cache so switching tabs, opening modals,
- * or toggling Dark/Light mode NEVER re-downloads or flashes images from scratch.
+ * Lightweight in-memory decoded image cache strictly for currently visible assets.
+ * Never downloads off-screen shop, avatar, or table images until the user actually visits them.
  */
 const decodedAssetCache = new Map<string, HTMLImageElement>();
-let secondaryPreloadScheduled = false;
 
 export function preloadImageUrls(urls: readonly string[]): void {
   if (typeof window === 'undefined') return;
@@ -106,52 +201,11 @@ export function preloadImageUrls(urls: readonly string[]): void {
 export function preloadPlatformAssets(themeMode: 'dark' | 'light' = 'dark'): void {
   if (typeof window === 'undefined') return;
 
-  // 1. Immediately warm ONLY the active-theme home cards (keeps first load ultra-fast)
+  // Warm ONLY the primary above-the-fold hero & backdrop for the active theme.
+  // Secondary tabs (Shop, Avatars, Tables) load lazily on demand to minimize mobile data usage.
   const primaryHomeUrls =
     themeMode === 'light'
-      ? [
-          PLATFORM_ASSETS.hokmHeroLight,
-          PLATFORM_ASSETS.chessArtLight,
-          PLATFORM_ASSETS.backgammonArtLight,
-          PLATFORM_ASSETS.ludoArtLight,
-          PLATFORM_ASSETS.pasoorArtLight,
-          PLATFORM_ASSETS.userAvatar,
-        ]
-      : [
-          PLATFORM_ASSETS.backdrop,
-          PLATFORM_ASSETS.hokmHero,
-          PLATFORM_ASSETS.chessArt,
-          PLATFORM_ASSETS.backgammonArt,
-          PLATFORM_ASSETS.ludoArt,
-          PLATFORM_ASSETS.pasoorArt,
-          PLATFORM_ASSETS.userAvatar,
-        ];
+      ? [PLATFORM_ASSETS.hokmHeroLight]
+      : [PLATFORM_ASSETS.backdrop, PLATFORM_ASSETS.hokmHero];
   preloadImageUrls(primaryHomeUrls);
-
-  // 2. Lazily warm secondary artworks (opposite theme, shop chests, banners) only after idle
-  if (secondaryPreloadScheduled) return;
-  secondaryPreloadScheduled = true;
-
-  const warmSecondary = () => {
-    preloadImageUrls(Object.values(PLATFORM_ASSETS));
-  };
-
-  const scheduleIdle = () => {
-    const w = window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    };
-    if (typeof w.requestIdleCallback === 'function') {
-      w.requestIdleCallback(warmSecondary, { timeout: 4500 });
-    } else {
-      window.setTimeout(warmSecondary, 2600);
-    }
-  };
-
-  if (document.readyState === 'complete') {
-    window.setTimeout(scheduleIdle, 900);
-  } else {
-    window.addEventListener('load', () => window.setTimeout(scheduleIdle, 900), {
-      once: true,
-    });
-  }
 }

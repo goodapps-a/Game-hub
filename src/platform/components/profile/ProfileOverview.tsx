@@ -18,8 +18,11 @@ import {
   AuthUserSummary,
   updateAccountProfileRequest,
 } from '../../auth/authClient';
-import { PLATFORM_ASSETS } from '../../data/assets';
-import { saveLocalCosmetics } from '../../data/guestDefaults';
+import { PLATFORM_ASSETS, resolveAvatarImageSrc } from '../../data/assets';
+import {
+  saveLocalCosmetics,
+  validateUsernameFormat,
+} from '../../data/guestDefaults';
 import {
   buildUnifiedUniversalCatalog,
   getBannerVisual,
@@ -31,8 +34,10 @@ import { ProfileBannerCode, UserProfile } from '../../types/platform';
 import {
   computeWinRateSummary,
   computeXpProgress,
+  normalizeAvatarCode,
 } from '../../utils/profileMetrics';
 import { GoldCoinSvg, PurpleGemSvg } from '../TopBar';
+import { NftAvatarPickerModal } from './NftAvatarPickerModal';
 import {
   FramedPlayerAvatar,
   PlayerBadgeInline,
@@ -114,12 +119,18 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
 }) => {
   const [copiedId, setCopiedId] = useState(false);
   const [lightbox, setLightbox] = useState<'avatar' | 'banner' | null>(null);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [savingUsername, setSavingUsername] = useState(false);
   const [editingBio, setEditingBio] = useState(false);
   const [bioDraft, setBioDraft] = useState('');
   const [savingBio, setSavingBio] = useState(false);
 
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
   const bioInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const xp = computeXpProgress(profile.xp, profile.xpToNextLevel);
@@ -213,6 +224,85 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
     profile.equippedBadgeId ?? profile.equippedSlots?.profile_badge ?? null;
   const bioText = (profile.bio ?? authUser?.bio ?? '').trim();
 
+  const handleStartInlineUsernameEdit = () => {
+    setUsernameDraft(profile.username);
+    setUsernameError(null);
+    setEditingUsername(true);
+  };
+
+  const handleSaveInlineUsername = async () => {
+    if (savingUsername) return;
+    const cleaned = usernameDraft.trim();
+    if (!cleaned || cleaned === profile.username) {
+      setEditingUsername(false);
+      setUsernameError(null);
+      return;
+    }
+    const fmt = validateUsernameFormat(cleaned);
+    if (!fmt.valid) {
+      setUsernameError(fmt.message ?? 'فرمت نام کاربری معتبر نیست.');
+      return;
+    }
+
+    setUsernameError(null);
+    if (authUser) {
+      setSavingUsername(true);
+      try {
+        const res = await updateAccountProfileRequest({
+          username: cleaned,
+          avatarCode: normalizeAvatarCode(profile.avatarCode),
+          bio: bioText,
+        });
+        if (!res.ok || !res.user) {
+          setUsernameError(res.message ?? 'ذخیره نام کاربری انجام نشد.');
+          return;
+        }
+        onAuthChange?.(res.user);
+        onUpdateProfile((prev) => ({
+          ...prev,
+          username: res.user!.username,
+        }));
+        setEditingUsername(false);
+      } catch {
+        setUsernameError('ارتباط با سرور برقرار نشد.');
+      } finally {
+        setSavingUsername(false);
+      }
+    } else {
+      saveLocalCosmetics({ username: cleaned });
+      onUpdateProfile((prev) => ({ ...prev, username: cleaned }));
+      setEditingUsername(false);
+    }
+  };
+
+  const handleSelectNftAvatar = async (code: UserProfile['avatarCode']) => {
+    setUploadError(null);
+    const normalized = normalizeAvatarCode(code);
+    saveLocalCosmetics({ avatarCode: normalized, customAvatarUrl: null });
+    onUpdateProfile((prev) => ({
+      ...prev,
+      avatarCode: normalized,
+      customAvatarUrl: null,
+    }));
+    setAvatarPickerOpen(false);
+    setLightbox(null);
+
+    if (authUser) {
+      try {
+        const res = await updateAccountProfileRequest({
+          username: authUser.username,
+          avatarCode: normalized,
+          bio: bioText,
+        });
+        if (res.ok && res.user) {
+          onAuthChange?.(res.user);
+        }
+      } catch {
+        // Optimistic local NFT avatar remains active
+      }
+    }
+  };
+
   const handleStartInlineBioEdit = () => {
     setBioDraft(bioText);
     setEditingBio(true);
@@ -271,15 +361,16 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
     }
     saveLocalCosmetics({ customAvatarUrl: dataUrl });
     onUpdateProfile((prev) => ({ ...prev, customAvatarUrl: dataUrl }));
+    setAvatarPickerOpen(false);
   };
 
   const handleRemoveAvatar = () => {
     setUploadError(null);
-    saveLocalCosmetics({ customAvatarUrl: null });
+    saveLocalCosmetics({ customAvatarUrl: null, avatarCode: 'nft_rostam' });
     onUpdateProfile((prev) => ({
       ...prev,
       customAvatarUrl: null,
-      avatarCode: prev.avatarCode === 'portrait' ? 'turquoise' : prev.avatarCode,
+      avatarCode: 'nft_rostam',
     }));
   };
 
@@ -354,16 +445,16 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
         </button>
 
         <div className="px-4 sm:px-6 pb-5">
-          {/* Centered Overlapping Avatar */}
+          {/* Centered Overlapping Avatar + Direct Avatar Picker Button */}
           <div className="relative flex flex-col items-center -mt-12">
             <button
               type="button"
               data-testid="profile-avatar-btn"
               onClick={() => {
                 setUploadError(null);
-                setLightbox('avatar');
+                setAvatarPickerOpen(true);
               }}
-              aria-label="مشاهده و تغییر عکس پروفایل"
+              aria-label="انتخاب آواتار NFT ایرانی"
               className="group relative rounded-full ring-[4px] ring-[var(--eyvan-card-bg)] shadow-[0_10px_28px_rgba(0,0,0,0.34)] cursor-pointer transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)]"
             >
               <FramedPlayerAvatar
@@ -373,36 +464,119 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
                 avatarFrameId={activeFrameId}
                 size="xl"
               />
-              <span className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+              <span className="absolute inset-0 rounded-full bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                 <Camera className="w-5 h-5" />
               </span>
             </button>
 
-            {/* Mathematically Dead-Centered Username (Symmetric 3-column grid isolates Pencil width) */}
-            <div className="mt-3 w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div aria-hidden="true" />
-              <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-[240px] sm:max-w-[300px]">
-                <PlayerBadgeInline badgeId={activeBadgeId} />
-                <h3
-                  dir="ltr"
-                  className="text-lg sm:text-xl font-black theme-heading truncate text-center"
-                  data-testid="profile-username-display"
+            <button
+              type="button"
+              data-testid="open-avatar-picker-btn"
+              onClick={() => {
+                setUploadError(null);
+                setAvatarPickerOpen(true);
+              }}
+              className="mt-2 min-h-[30px] px-3 rounded-lg bg-[#D4AE58]/15 hover:bg-[#D4AE58]/25 border border-[#D4AE58]/40 text-[11px] font-extrabold theme-accent-gold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>انتخاب آواتار</span>
+            </button>
+
+            {/* Mathematically Dead-Centered Username with Direct Inline Rename */}
+            <div className="mt-2.5 w-full flex flex-col items-center">
+              {editingUsername ? (
+                <div
+                  data-testid="profile-username-inline-editor"
+                  className="w-full max-w-[290px] space-y-1.5"
                 >
-                  {profile.username}
-                </h3>
-              </div>
-              <div className="flex justify-start">
-                <button
-                  type="button"
-                  data-testid="profile-rename-btn"
-                  onClick={() => onNavigate('edit')}
-                  aria-label="ویرایش نام کاربری و بیوگرافی"
-                  title="ویرایش پروفایل"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center theme-muted hover:text-[var(--eyvan-teal)] hover:bg-black/5 cursor-pointer transition-colors shrink-0"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={usernameInputRef}
+                      type="text"
+                      dir="ltr"
+                      autoFocus
+                      onFocus={(e) => e.currentTarget.select()}
+                      value={usernameDraft}
+                      onChange={(e) => {
+                        setUsernameDraft(e.target.value);
+                        setUsernameError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleSaveInlineUsername();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.nativeEvent.stopImmediatePropagation?.();
+                          setEditingUsername(false);
+                          setUsernameError(null);
+                        }
+                      }}
+                      maxLength={20}
+                      data-testid="profile-username-inline-input"
+                      aria-label="ویرایش مستقیم نام کاربری"
+                      className="flex-1 min-w-0 h-9 px-3 rounded-xl theme-input border border-[#D4AE58]/70 text-sm font-black text-center focus:outline-none focus:border-[#D4AE58]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingUsername}
+                      onClick={() => void handleSaveInlineUsername()}
+                      data-testid="profile-username-inline-save"
+                      aria-label="ذخیره نام کاربری"
+                      className="w-9 h-9 rounded-xl bg-[#0D8A8A] hover:bg-[#0F9B9B] text-white flex items-center justify-center cursor-pointer disabled:opacity-60 shrink-0"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingUsername(false);
+                        setUsernameError(null);
+                      }}
+                      data-testid="profile-username-inline-cancel"
+                      aria-label="انصراف از ویرایش"
+                      className="w-9 h-9 rounded-xl theme-btn-secondary border flex items-center justify-center theme-muted cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {usernameError && (
+                    <p
+                      data-testid="profile-username-inline-error"
+                      className="text-[11px] font-bold theme-loss text-center leading-relaxed"
+                    >
+                      {usernameError}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div aria-hidden="true" />
+                  <div className="inline-flex items-center justify-center gap-1.5 min-w-0 max-w-[240px] sm:max-w-[300px]">
+                    <PlayerBadgeInline badgeId={activeBadgeId} />
+                    <h3
+                      dir="ltr"
+                      className="text-lg sm:text-xl font-black theme-heading truncate text-center"
+                      data-testid="profile-username-display"
+                    >
+                      {profile.username}
+                    </h3>
+                  </div>
+                  <div className="flex justify-start">
+                    <button
+                      type="button"
+                      data-testid="profile-rename-btn"
+                      onClick={handleStartInlineUsernameEdit}
+                      aria-label="ویرایش مستقیم آیدی"
+                      title="تغییر آیدی"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center theme-muted hover:text-[var(--eyvan-teal)] hover:bg-black/5 cursor-pointer transition-colors shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Tap-to-Copy Pure 6-Digit Numeric Account ID */}
@@ -790,15 +964,13 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
 
             <div className="flex justify-center py-2">
               <div className="w-36 h-36 rounded-full overflow-hidden border-[3px] border-[#D4AE58] shadow-[0_12px_32px_rgba(0,0,0,0.4)] flex items-center justify-center bg-[#13294B]">
-                {profile.customAvatarUrl ? (
+                {profile.customAvatarUrl || resolveAvatarImageSrc(profile.avatarCode) ? (
                   <img
-                    src={profile.customAvatarUrl}
-                    alt={profile.username}
-                    className="w-full h-full object-cover"
-                  />
-                ) : profile.avatarCode === 'portrait' ? (
-                  <img
-                    src={PLATFORM_ASSETS.userAvatar}
+                    src={
+                      profile.customAvatarUrl ||
+                      resolveAvatarImageSrc(profile.avatarCode) ||
+                      PLATFORM_ASSETS.userAvatar
+                    }
                     alt={profile.username}
                     className="w-full h-full object-cover"
                   />
@@ -946,6 +1118,14 @@ export const ProfileOverview: React.FC<ProfileOverviewProps> = ({
           </div>
         </div>
       )}
+      <NftAvatarPickerModal
+        isOpen={avatarPickerOpen}
+        selectedAvatarCode={normalizeAvatarCode(profile.avatarCode)}
+        hasCustomAvatar={Boolean(profile.customAvatarUrl)}
+        onSelectAvatar={(code) => void handleSelectNftAvatar(code)}
+        onUploadCustom={() => avatarFileRef.current?.click()}
+        onClose={() => setAvatarPickerOpen(false)}
+      />
     </div>
   );
 };

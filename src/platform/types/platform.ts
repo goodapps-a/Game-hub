@@ -12,7 +12,42 @@ export type GameId = 'hokm' | 'chess' | 'backgammon' | 'ludo' | 'pasoor';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type ProfileBannerCode = 'royal' | 'garden' | 'ruby' | 'none';
+export type ProfileBannerCode =
+  | 'royal'
+  | 'garden'
+  | 'ruby'
+  | 'persepolis_storm'
+  | 'isfahan_night'
+  | 'damavand_snow'
+  | 'shiraz_petals'
+  | 'none';
+
+export type AvatarCode =
+  | 'portrait'
+  | 'shamsa'
+  | 'turquoise'
+  | 'lapis'
+  | 'jade'
+  | 'nft_rostam'
+  | 'nft_queen'
+  | 'nft_prince'
+  | 'nft_falconer'
+  | 'nft_cyrus'
+  | 'nft_anahita'
+  | 'nft_kaveh'
+  | 'nft_hafez'
+  | 'nft_lion'
+  | 'nft_cheetah'
+  | 'nft_simurgh'
+  | 'nft_guardian'
+  | 'nft_homa'
+  | 'nft_parthian'
+  | 'nft_tehran'
+  | 'nft_poet'
+  | 'nft_darvish'
+  | 'nft_qajar'
+  | 'nft_shirin'
+  | 'nft_pahlavan';
 
 export interface UserProfile {
   /** Unique English username acts as the player's sole ID across the platform */
@@ -21,7 +56,7 @@ export interface UserProfile {
   accountCode?: string | null;
   username: string;
   bio?: string;
-  avatarCode: 'portrait' | 'shamsa' | 'turquoise' | 'lapis' | 'jade';
+  avatarCode: AvatarCode;
   customAvatarUrl?: string | null;
   bannerCode?: ProfileBannerCode;
   customBannerUrl?: string | null;

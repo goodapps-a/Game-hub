@@ -34,6 +34,7 @@ import {
   deckRuntime,
   defaultDeckStorageManager,
 } from '../../platform/decks';
+import type { EquippedSlotsMap } from '../../platform/items/itemTypes';
 
 export type OnlineHokmLaunchAction =
   | 'quick_match'
@@ -48,6 +49,9 @@ interface OnlineHokmGameProps {
   deckId?: string;
   cardBackId?: string;
   gameEffectId?: string;
+  ownedItemIds?: readonly string[];
+  equippedSlots?: EquippedSlotsMap;
+  onEquipItemById?: (itemId: string) => void;
   appearance?: SeatPublicAppearance;
   isAuthenticated?: boolean;
   initialRoomCode?: string;
@@ -71,6 +75,9 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
   deckId = EYVAN_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
+  ownedItemIds,
+  equippedSlots,
+  onEquipItemById,
   appearance,
   isAuthenticated = false,
   initialRoomCode = '',
@@ -109,6 +116,8 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
     useState<TrickCollectPhase>('idle');
   const [collectingWinnerTeam, setCollectingWinnerTeam] =
     useState<TeamId | null>(null);
+  const [collectingWinnerSeat, setCollectingWinnerSeat] =
+    useState<Seat | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   const clientRef = useRef<HokmOnlineClient | null>(null);
@@ -360,10 +369,13 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
           }
           const winnerTeam =
             nextSnap.game?.lastCompletedTrick?.winnerTeam ?? null;
+          const winnerSeat =
+            nextSnap.game?.lastCompletedTrick?.winnerSeat ?? null;
           clearTrickTimers();
           if (winnerTeam) {
             const t1 = window.setTimeout(() => {
               setCollectingWinnerTeam(winnerTeam);
+              setCollectingWinnerSeat(winnerSeat);
               setTrickCollectPhase('stacking');
               hokmSound.playTrickGather();
               const t2 = window.setTimeout(() => {
@@ -371,7 +383,7 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
                 hokmSound.playTrickWin(winnerTeam === 'myTeam');
               }, 260);
               trickTimersRef.current.push(t2);
-            }, 460);
+            }, isCut ? 780 : 460);
             trickTimersRef.current.push(t1);
           }
           break;
@@ -381,12 +393,14 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
           clearTrickTimers();
           setTrickCollectPhase('idle');
           setCollectingWinnerTeam(null);
+          setCollectingWinnerSeat(null);
           break;
 
         case 'HAND_COMPLETED': {
           clearTrickTimers();
           setTrickCollectPhase('idle');
           setCollectingWinnerTeam(null);
+          setCollectingWinnerSeat(null);
           const isKot =
             nextSnap.game?.handOutcome?.winType === 'kot' ||
             nextSnap.game?.handOutcome?.winType === 'hakem_kot';
@@ -401,6 +415,7 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
           clearTrickTimers();
           setTrickCollectPhase('idle');
           setCollectingWinnerTeam(null);
+          setCollectingWinnerSeat(null);
           if (nextSnap.game?.matchWinner === 'myTeam') {
             hokmSound.playMatchVictory();
           } else {
@@ -715,11 +730,16 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
           showGameStartBanner={showGameStartBanner}
           trickCollectPhase={trickCollectPhase}
           collectingWinnerTeam={collectingWinnerTeam}
+          collectingWinnerSeat={collectingWinnerSeat}
           playerName={username}
+          playerAvatarSrc={getAvatarSrcByCode(avatarCode)}
           tableSkinId={tableSkinId}
           deckId={deckId}
           cardBackId={cardBackId}
           gameEffectId={gameEffectId}
+          ownedItemIds={ownedItemIds}
+          equippedSlots={equippedSlots}
+          onEquipItemById={onEquipItemById}
           seatAppearances={seatAppearances}
           reducedMotion={reducedMotion}
           canHumanPlay={canHumanPlay}

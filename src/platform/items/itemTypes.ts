@@ -47,7 +47,16 @@ export interface ItemRewardPayload {
 
 export interface UniversalItemVisualMeta {
   readonly bannerCode?: Exclude<ProfileBannerCode, 'none'>;
-  readonly tableSkinImageKey?: 'hokmTableTraditional' | 'hokmTableLapis' | 'hokmTableRuby';
+  readonly tableSkinImageKey?:
+    | 'hokmTableTraditional'
+    | 'hokmTableLapis'
+    | 'hokmTableRuby'
+    | 'hokmTablePersepolis'
+    | 'hokmTableNeyshabur'
+    | 'hokmTableSassanid'
+    | 'hokmTableCarpet'
+    | 'hokmTableKhatam'
+    | 'hokmTableFinGarden';
   readonly tableVignette?: string;
   readonly tableRailAccent?: string;
   readonly frameRingColor?: string;

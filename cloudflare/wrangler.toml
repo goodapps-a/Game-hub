@@ -2,6 +2,12 @@ name = "eyvan-hokm-online"
 main = "src/index.ts"
 compatibility_date = "2026-01-15"
 
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/ws/*", "/r2/*"]
+
 [vars]
 # Grace period (ms) to hold a disconnected player's seat before closing the room
 DISCONNECT_GRACE_MS = "90000"

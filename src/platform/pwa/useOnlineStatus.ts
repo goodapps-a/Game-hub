@@ -22,34 +22,30 @@ async function probeServerReachability(timeoutMs = 3500): Promise<boolean> {
 }
 
 export function useOnlineStatus(): boolean {
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const [isOnline, setIsOnline] = useState<boolean>(true);
 
   useEffect(() => {
     let active = true;
-    let probing = false;
+    let probeSeq = 0;
 
     const verifyIfReportedOffline = async () => {
-      if (!active || probing) return;
+      if (!active) return;
       if (navigator.onLine) {
+        probeSeq += 1;
         setIsOnline(true);
         return;
       }
-      probing = true;
-      const reachable = await probeServerReachability();
-      probing = false;
-      if (active) {
-        setIsOnline(reachable);
-      }
+      const seq = ++probeSeq;
+      const reachable = await probeServerReachability(3000);
+      if (!active || seq !== probeSeq) return;
+      setIsOnline(reachable || navigator.onLine);
     };
 
     const handleOnline = () => {
+      probeSeq += 1;
       setIsOnline(true);
     };
     const handleOffline = () => {
-      // Immediately probe real reachability before trusting navigator.onLine=false
-      // (avoids sticky false-offline banners in Android Chrome / VPN environments)
       void verifyIfReportedOffline();
     };
     const handleFocusOrVisible = () => {
@@ -60,6 +56,7 @@ export function useOnlineStatus(): boolean {
         return;
       }
       if (navigator.onLine) {
+        probeSeq += 1;
         setIsOnline(true);
       } else {
         void verifyIfReportedOffline();
@@ -71,19 +68,18 @@ export function useOnlineStatus(): boolean {
     window.addEventListener('focus', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
 
-    // If initially reporting offline, verify real server reachability right away
     if (!navigator.onLine) {
       void verifyIfReportedOffline();
     }
 
-    // While offline, periodically probe so banner clears automatically as soon as internet returns
     const pollId = window.setInterval(() => {
       if (!navigator.onLine) {
         void verifyIfReportedOffline();
       } else {
+        probeSeq += 1;
         setIsOnline(true);
       }
-    }, 10_000);
+    }, 8_000);
 
     return () => {
       active = false;

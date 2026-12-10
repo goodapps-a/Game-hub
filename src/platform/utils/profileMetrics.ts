@@ -5,15 +5,47 @@ export interface AvatarOptionMeta {
   readonly code: UserProfile['avatarCode'];
   readonly label: string;
   readonly caption: string;
+  readonly collection: 'royal' | 'mythic' | 'urban';
+  readonly isNft: true;
 }
 
 export const PROFILE_AVATAR_OPTIONS: readonly AvatarOptionMeta[] = [
-  { code: 'portrait', label: 'نگاره پیش‌فرض', caption: 'تصویر کلاسیک' },
-  { code: 'shamsa', label: 'شمسه لاجوردی', caption: 'نشان هندسی' },
-  { code: 'turquoise', label: 'کاشی فیروزه‌ای', caption: 'فیروزه نیشابور' },
-  { code: 'jade', label: 'سرو یشمی', caption: 'زمرد و طلا' },
-  { code: 'lapis', label: 'لاجورد شبستان', caption: 'سرمه‌ای و فیروزه' },
+  // Royal & Epic Persian NFT Collection (8)
+  { code: 'nft_cyrus', label: 'کوروش بزرگ', caption: 'زره شاهنشاهی هخامنشی', collection: 'royal', isNft: true },
+  { code: 'nft_anahita', label: 'آناهیتا', caption: 'تاج مروارید و فیروزه', collection: 'royal', isNft: true },
+  { code: 'nft_rostam', label: 'رستم سایبری', caption: 'زره لاجوردی شاهنامه', collection: 'royal', isNft: true },
+  { code: 'nft_queen', label: 'شهبانوی پارسه', caption: 'تاج فیروزه تخت‌جمشید', collection: 'royal', isNft: true },
+  { code: 'nft_prince', label: 'شاهزاده صفوی', caption: 'مخمل و بته‌جقه زرین', collection: 'royal', isNft: true },
+  { code: 'nft_falconer', label: 'شاهین‌بان ساسانی', caption: 'کلاه‌خود برنزی شاهنشاهی', collection: 'royal', isNft: true },
+  { code: 'nft_parthian', label: 'سردار اشکانی', caption: 'کماندار زره برنزی', collection: 'royal', isNft: true },
+  { code: 'nft_kaveh', label: 'کاوه آهنگر', caption: 'زره پولادین و شعله', collection: 'royal', isNft: true },
+  // Mythic Iranian Legends NFT Collection (5)
+  { code: 'nft_lion', label: 'شیر زرین ایران', caption: 'یال طلایی و طوق فیروزه', collection: 'mythic', isNft: true },
+  { code: 'nft_homa', label: 'هما فرخنده', caption: 'پرنده طلایی سعادت', collection: 'mythic', isNft: true },
+  { code: 'nft_simurgh', label: 'سیمرغ اسطوره‌ای', caption: 'افسانه قاف و فیروزه', collection: 'mythic', isNft: true },
+  { code: 'nft_cheetah', label: 'یوزپلنگ سایبری', caption: 'نگهبان سریع ایران', collection: 'mythic', isNft: true },
+  { code: 'nft_guardian', label: 'نگهبان پارسه', caption: 'گاو بالدار هخامنشی', collection: 'mythic', isNft: true },
+  // Contemporary & Cultural Iranian NFT Collection (7)
+  { code: 'nft_shirin', label: 'شیرین مدرن', caption: 'زمرد و بته‌جقه طلایی', collection: 'urban', isNft: true },
+  { code: 'nft_pahlavan', label: 'پهلوان ایوان', caption: 'شجاعت و غیرت ایرانی', collection: 'urban', isNft: true },
+  { code: 'nft_hafez', label: 'رند شیراز', caption: 'اسطرلاب طلایی و مخمل', collection: 'urban', isNft: true },
+  { code: 'nft_tehran', label: 'هنرمند تهران', caption: 'استریت‌آرت بته‌جقه', collection: 'urban', isNft: true },
+  { code: 'nft_poet', label: 'حکیم شیراز', caption: 'اسطرلاب برنزی و مخمل', collection: 'urban', isNft: true },
+  { code: 'nft_darvish', label: 'درویش سایبری', caption: 'نگین درخشان فیروزه', collection: 'urban', isNft: true },
+  { code: 'nft_qajar', label: 'بانوی نئوقاجار', caption: 'پاپ‌آرت مدرن ایرانی', collection: 'urban', isNft: true },
 ] as const;
+
+const VALID_AVATAR_CODE_SET = new Set<string>(
+  PROFILE_AVATAR_OPTIONS.map((opt) => opt.code)
+);
+
+const LEGACY_TO_NFT_AVATAR: Readonly<Record<string, UserProfile['avatarCode']>> = {
+  portrait: 'nft_rostam',
+  shamsa: 'nft_anahita',
+  turquoise: 'nft_cyrus',
+  jade: 'nft_kaveh',
+  lapis: 'nft_parthian',
+};
 
 export interface XpProgressMetrics {
   readonly currentXp: number;
@@ -110,16 +142,15 @@ export function computeWinRateSummary(
 export function normalizeAvatarCode(
   code: string | undefined | null
 ): UserProfile['avatarCode'] {
-  if (
-    code === 'portrait' ||
-    code === 'shamsa' ||
-    code === 'turquoise' ||
-    code === 'jade' ||
-    code === 'lapis'
-  ) {
-    return code;
+  if (typeof code === 'string') {
+    if (VALID_AVATAR_CODE_SET.has(code)) {
+      return code as UserProfile['avatarCode'];
+    }
+    if (LEGACY_TO_NFT_AVATAR[code]) {
+      return LEGACY_TO_NFT_AVATAR[code];
+    }
   }
-  return 'portrait';
+  return 'nft_rostam';
 }
 
 /**

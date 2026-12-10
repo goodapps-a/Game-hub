@@ -123,11 +123,11 @@ export const InGameReactionMenu: React.FC<InGameReactionMenuProps> = ({
                 ? { opacity: 0 }
                 : { opacity: 0, scale: 0.92, y: 8 }
             }
-            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-            className="absolute bottom-[calc(100%+10px)] right-0 w-[264px] sm:w-[296px] rounded-2xl bg-[#071A16]/88 border border-white/22 shadow-[0_18px_48px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl overflow-hidden"
+            transition={{ duration: reducedMotion ? 0.08 : 0.14, ease: 'easeOut' }}
+            className="absolute bottom-[calc(100%+10px)] right-0 w-[280px] sm:w-[324px] rounded-2xl bg-[#061814] border-[1.5px] border-[#D4AE58]/55 shadow-[0_20px_50px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.16)] overflow-hidden"
           >
             {/* Compact 3-tab selector */}
-            <div className="grid grid-cols-3 gap-1 p-1.5 bg-black/30 border-b border-white/12">
+            <div className="grid grid-cols-3 gap-1 p-1.5 bg-[#04110E] border-b border-white/12">
               <button
                 type="button"
                 onClick={() => setTab('emoji')}
@@ -170,7 +170,7 @@ export const InGameReactionMenu: React.FC<InGameReactionMenuProps> = ({
             </div>
 
             {/* Scrollable compact panel body */}
-            <div className="p-2 max-h-[228px] overflow-y-auto overscroll-contain">
+            <div className="p-2 max-h-[272px] overflow-y-auto overscroll-contain">
               {tab === 'emoji' && (
                 <div className="grid grid-cols-4 gap-1.5">
                   {PRESET_EMOJIS.map((item) => (
@@ -217,26 +217,41 @@ export const InGameReactionMenu: React.FC<InGameReactionMenuProps> = ({
 
               {tab === 'voice' && (
                 <div className="grid grid-cols-2 gap-1.5">
-                  {HOKM_VOICE_CALLOUTS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-voice-callout={item.calloutId}
-                      onClick={() =>
-                        emit({
-                          id: item.id,
-                          kind: 'voice',
-                          label: item.label,
-                          calloutId: item.calloutId,
-                          spokenText: item.spokenText,
-                        })
-                      }
-                      className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#0D8A8A]/28 hover:bg-[#0D8A8A]/48 border border-[#2CC5BE]/45 text-[11px] sm:text-xs font-black text-[#E8FFF9] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Volume2 className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  ))}
+                  {HOKM_VOICE_CALLOUTS.map((item) => {
+                    const isShout = item.intensity === 'shout';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-voice-callout={item.calloutId}
+                        onClick={() =>
+                          emit({
+                            id: item.id,
+                            kind: 'voice',
+                            label: item.label,
+                            calloutId: item.calloutId,
+                            spokenText: item.spokenText,
+                          })
+                        }
+                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          item.wide ? 'col-span-2' : ''
+                        } ${
+                          isShout
+                            ? 'bg-gradient-to-l from-[#7C2D12]/55 via-[#0F4C45]/58 to-[#78350F]/55 hover:from-[#9A3412]/72 hover:to-[#92400E]/72 border border-[#F59E0B]/60 text-[#FEF3C7] shadow-[inset_0_1px_0_rgba(254,243,199,0.2)]'
+                            : 'bg-[#0D8A8A]/28 hover:bg-[#0D8A8A]/48 border border-[#2CC5BE]/45 text-[#E8FFF9]'
+                        }`}
+                      >
+                        <Volume2
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isShout ? 'text-[#FCD34D]' : 'text-[#FDE68A]'
+                          }`}
+                        />
+                        <span className={item.wide ? 'leading-snug text-center' : 'truncate'}>
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -244,47 +259,22 @@ export const InGameReactionMenu: React.FC<InGameReactionMenuProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Fixed-anchor Trigger Button: Smile icon morphs seamlessly into X in the exact same position */}
-      <motion.button
+      {/* Fixed-anchor Trigger Button: Smile icon swaps cleanly into X in the exact same position */}
+      <button
         type="button"
-        whileTap={reducedMotion ? undefined : { scale: 0.9 }}
         onClick={() => setOpen((prev) => !prev)}
         data-testid="ingame-reaction-trigger"
         data-open={open ? 'true' : 'false'}
         aria-label={open ? 'بستن پیام‌های سریع' : 'ارسال ایموجی، پیام یا صوت'}
         aria-expanded={open}
-        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-xl transition-colors cursor-pointer ${
+        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.22)] transition-colors active:scale-95 cursor-pointer ${
           open
             ? 'bg-gradient-to-b from-[#F3D179] to-[#C89B3C] border-[#FFF3C4] text-[#0B1628]'
-            : 'bg-[#081F1A]/80 hover:bg-[#0C2D26]/92 border-[#F3D179]/55 text-[#FDE68A]'
+            : 'bg-[#081F1A]/92 hover:bg-[#0C2D26] border-[#F3D179]/55 text-[#FDE68A]'
         }`}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {open ? (
-            <motion.span
-              key="icon-close"
-              initial={reducedMotion ? false : { rotate: -90, scale: 0.6, opacity: 0 }}
-              animate={{ rotate: 0, scale: 1, opacity: 1 }}
-              exit={reducedMotion ? undefined : { rotate: 90, scale: 0.6, opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="flex items-center justify-center"
-            >
-              <X className="w-5 h-5" />
-            </motion.span>
-          ) : (
-            <motion.span
-              key="icon-smile"
-              initial={reducedMotion ? false : { rotate: 90, scale: 0.6, opacity: 0 }}
-              animate={{ rotate: 0, scale: 1, opacity: 1 }}
-              exit={reducedMotion ? undefined : { rotate: -90, scale: 0.6, opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="flex items-center justify-center"
-            >
-              <Smile className="w-5 h-5" />
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </motion.button>
+        {open ? <X className="w-5 h-5" /> : <Smile className="w-5 h-5" />}
+      </button>
     </div>
   );
 };
@@ -411,7 +401,13 @@ export const SeatReactionBubble: React.FC<SeatReactionBubbleProps> = ({
             {reaction.emoji}
           </motion.div>
         ) : reaction.kind === 'voice' ? (
-          <div className="relative px-3.5 py-1.5 rounded-full bg-gradient-to-l from-[#0B3D37]/85 via-[#092926]/85 to-[#0B3D37]/85 backdrop-blur-xl border border-[#5EEAD4]/55 shadow-[0_10px_28px_rgba(0,0,0,0.58),0_0_20px_rgba(44,197,190,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] flex items-center gap-2 whitespace-nowrap">
+          <div
+            className={`relative px-3.5 py-1.5 rounded-2xl bg-gradient-to-l from-[#0B3D37]/88 via-[#092926]/88 to-[#0B3D37]/88 backdrop-blur-xl border border-[#5EEAD4]/55 shadow-[0_10px_28px_rgba(0,0,0,0.58),0_0_20px_rgba(44,197,190,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] flex items-center gap-2 ${
+              reaction.label.length > 22
+                ? 'max-w-[260px] sm:max-w-[340px] whitespace-normal text-center leading-snug'
+                : 'rounded-full whitespace-nowrap'
+            }`}
+          >
             <SleekVoiceWaveform reducedMotion={reducedMotion} />
             <span className="text-xs sm:text-sm font-black text-[#FFFBEB]">
               {reaction.label}

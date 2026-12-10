@@ -6,7 +6,7 @@ import {
   resolveCatalogItemDefinition,
 } from '../../items/itemCatalog';
 import { toPersianDigits } from '../../theme/tokens';
-import { ShopItem } from '../../types/platform';
+import { ShopItem, ShopRarity } from '../../types/platform';
 import {
   SHOP_RARITY_META,
   getEffectiveShopPriceBreakdown,
@@ -22,10 +22,26 @@ interface ShopProductCardProps {
   shopTestMode?: boolean;
 }
 
+const RARITY_BOTTOM_BAR: Record<ShopRarity, string> = {
+  legendary: 'bg-gradient-to-l from-[#F7D774] via-[#D49B34] to-[#F5E0A3]',
+  epic: 'bg-gradient-to-l from-[#C084FC] via-[#8B5CF6] to-[#E879F9]',
+  rare: 'bg-gradient-to-l from-[#2DD4BF] via-[#0EA5E9] to-[#67E8F9]',
+  common: 'bg-gradient-to-l from-[#94A3B8]/55 via-[#64748B]/45 to-[#94A3B8]/30',
+};
+
+const RARITY_HOVER_RING: Record<ShopRarity, string> = {
+  legendary: 'hover:border-[#E8C56C]/70',
+  epic: 'hover:border-[#A855F7]/65',
+  rare: 'hover:border-[#2DD4BF]/65',
+  common: 'hover:border-white/30',
+};
+
 /**
- * Uniform product card sized cleanly for 2-col mobile and 3-4-col desktop grids.
- * Restrained visual styling: neutral structural borders, clear artwork stage,
- * explicit item type label, honest status & price baseline alignment.
+ * AAA Game Storefront Product Tile:
+ * - Architectural sharp-cornered showcase (`rounded-xl`, zero puffy card clutter)
+ * - Full-bleed edge-to-edge artwork stage with crisp zoom & dark velvet lower scrim
+ * - Distinct bottom 3px rarity accent bar inspired by Riot / Supercell storefronts
+ * - Compact single-row metadata and tabular price footer
  */
 export const ShopProductCard: React.FC<ShopProductCardProps> = ({
   item,
@@ -50,101 +66,113 @@ export const ShopProductCard: React.FC<ShopProductCardProps> = ({
       data-shop-item={item.id}
       data-owned={owned ? 'true' : 'false'}
       data-equipped={isEquipped ? 'true' : 'false'}
-      className={`group eyvan-card eyvan-card-hover rounded-2xl p-3 flex flex-col justify-between text-right h-full cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
-        isEquipped ? 'border-[#19A2A2]/75 ring-1 ring-[#19A2A2]/35' : ''
+      className={`group relative eyvan-card rounded-xl overflow-hidden flex flex-col justify-between text-right h-full cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(0,0,0,0.34)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
+        isEquipped
+          ? 'border-[#19A2A2]/85 ring-1 ring-[#19A2A2]/40'
+          : RARITY_HOVER_RING[item.rarity]
       }`}
     >
-      <div className="w-full space-y-2.5">
-        <div className="relative">
-          <ShopItemArtwork item={item} variant="card" />
-          {item.badge && (
-            <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#0B1528]/88 text-[#F3D179] border border-[#D4AE58]/45">
-              {item.badge}
-            </span>
-          )}
-        </div>
-
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[10px] font-extrabold theme-accent-teal truncate">
-              {categoryLabel}
-              <span className={`font-bold ${rarity.textAccent}`}> · {rarity.label}</span>
-            </span>
-            {isEquipped ? (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold theme-accent-teal shrink-0">
-                <Check className="w-3 h-3" />
-                <span>فعال</span>
-              </span>
-            ) : owned ? (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold theme-win shrink-0">
-                <Check className="w-3 h-3" />
-                <span>{item.isDefaultOwned ? 'پیش‌فرض' : 'در اختیار'}</span>
-              </span>
-            ) : null}
+      {/* Full-bleed Artwork Stage */}
+      <div className="w-full">
+        <div className="relative overflow-hidden bg-[#07111E]">
+          <div className="transition-transform duration-300 ease-out group-hover:scale-[1.045]">
+            <ShopItemArtwork item={item} variant="card" />
           </div>
 
-          <h3 className="text-xs sm:text-sm font-extrabold theme-heading line-clamp-1 leading-snug">
+          {/* Subtle bottom art scrim for seamless grounding */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/55 to-transparent"
+          />
+
+          {isEquipped ? (
+            <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#0D8A8A] text-white text-[10px] font-black inline-flex items-center gap-1 shadow">
+              <Check className="w-2.5 h-2.5 stroke-[3]" />
+              <span>فعال</span>
+            </span>
+          ) : item.badge ? (
+            <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-[#08121E]/88 text-[#F5D98E] text-[10px] font-black border border-[#D4AE58]/35">
+              {item.badge}
+            </span>
+          ) : null}
+        </div>
+
+        {/* Crisp Unboxed Editorial Copy */}
+        <div className="px-3 pt-2.5 pb-2 space-y-0.5 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[10px]">
+            <span className="font-bold theme-muted truncate">
+              {categoryLabel}
+            </span>
+            <span className={`font-black shrink-0 ${rarity.textAccent}`}>
+              {rarity.label}
+            </span>
+          </div>
+
+          <h3 className="text-[13px] font-black theme-heading line-clamp-1 leading-snug pt-0.5">
             {item.name}
           </h3>
-          <p className="text-[11px] theme-muted line-clamp-2 leading-relaxed min-h-[2.2em]">
+          <p className="text-[11px] theme-muted line-clamp-1 leading-relaxed opacity-85">
             {item.subtitle}
           </p>
         </div>
       </div>
 
-      {/* Consistent Aligned Bottom Price / Status Footer */}
-      <div className="w-full mt-3 pt-2.5 border-t border-[var(--eyvan-line)] flex items-center justify-between gap-2">
-        {isEquipped ? (
-          <span className="inline-flex items-center gap-1 text-xs font-extrabold theme-accent-teal">
-            <Check className="w-3.5 h-3.5 shrink-0" />
-            <span>فعال در حساب</span>
-          </span>
-        ) : owned ? (
-          <>
-            <span className="inline-flex items-center gap-1 text-xs font-extrabold theme-win">
+      {/* Crisp Footer + Bottom Rarity Bar */}
+      <div className="w-full">
+        <div className="px-3 py-2 border-t border-[var(--eyvan-line)]/70 flex items-center justify-between gap-2 bg-black/[0.04]">
+          {isEquipped ? (
+            <span className="inline-flex items-center gap-1 text-[11px] font-black theme-accent-teal">
               <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>در اختیار شما</span>
+              <span>تجهیزشده</span>
             </span>
-            <span className="text-[11px] font-bold theme-accent-teal group-hover:underline">
-              جزئیات
-            </span>
-          </>
-        ) : priceBreakdown.isTestModeFree ? (
-          <>
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tabular-nums">
-              <span className="line-through opacity-55 theme-muted text-[11px]">
-                {toPersianDigits(priceBreakdown.realPrice.toLocaleString())}
+          ) : owned ? (
+            <>
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold theme-win">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{item.isDefaultOwned ? 'پایه' : 'دارید'}</span>
               </span>
-              <span className="theme-accent-teal font-black">رایگان (تست)</span>
-            </span>
-            <span className="text-[11px] font-bold theme-accent-teal group-hover:underline">
-              دریافت
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold theme-heading tabular-nums">
-              {item.currency === 'gems' ? (
-                <PurpleGemSvg size={15} />
-              ) : (
-                <GoldCoinSvg size={15} />
-              )}
-              <span>
-                {priceBreakdown.realPrice === 0
-                  ? 'رایگان'
-                  : toPersianDigits(priceBreakdown.realPrice.toLocaleString())}
+              <span className="text-[11px] font-black theme-accent-gold group-hover:underline">
+                انتخاب
               </span>
-              {priceBreakdown.realPrice > 0 && (
-                <span className="text-[10px] font-semibold theme-muted">
-                  {item.currency === 'gems' ? 'الماس' : 'سکه'}
+            </>
+          ) : priceBreakdown.isTestModeFree ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold tabular-nums">
+                <span className="line-through opacity-45 theme-muted text-[10px]">
+                  {toPersianDigits(priceBreakdown.realPrice.toLocaleString())}
                 </span>
-              )}
-            </span>
-            <span className="text-[11px] font-bold theme-accent-teal group-hover:underline">
-              جزئیات
-            </span>
-          </>
-        )}
+                <span className="theme-accent-teal font-black">رایگان</span>
+              </span>
+              <span className="text-[11px] font-black theme-accent-teal">
+                دریافت
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-xs font-black theme-heading tabular-nums">
+                {item.currency === 'gems' ? (
+                  <PurpleGemSvg size={14} />
+                ) : (
+                  <GoldCoinSvg size={14} />
+                )}
+                <span>
+                  {priceBreakdown.realPrice === 0
+                    ? 'رایگان'
+                    : toPersianDigits(priceBreakdown.realPrice.toLocaleString())}
+                </span>
+              </span>
+              <span className="text-[10px] font-extrabold theme-accent-gold opacity-80 group-hover:opacity-100">
+                جزئیات
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Bottom 3px AAA Rarity Accent Strip */}
+        <div
+          aria-hidden="true"
+          className={`h-[3px] w-full ${RARITY_BOTTOM_BAR[item.rarity]}`}
+        />
       </div>
     </button>
   );

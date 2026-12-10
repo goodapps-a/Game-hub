@@ -78,10 +78,12 @@ export interface ExecutionContextLike {
 }
 
 export interface CfWorkerEnv {
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   HOKM_ROOM: DurableObjectNamespaceLike;
   CHAT_CONVERSATION?: DurableObjectNamespaceLike;
   EYVAN_DB: D1DatabaseLike;
-  EYVAN_ASSETS: R2BucketLike;
+  EYVAN_ASSETS?: R2BucketLike;
+  GEMINI_API_KEY?: string;
   DISCONNECT_GRACE_MS?: string;
   ALLOWED_ORIGINS?: string;
   APP_URL?: string;

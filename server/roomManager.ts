@@ -102,7 +102,7 @@ export class HokmRoomManager {
     this.disconnectGraceMs =
       options.disconnectGraceMs ?? DEFAULT_DISCONNECT_GRACE_MS;
     this.trickCollectDelayMs = options.trickCollectDelayMs ?? 1250;
-    this.nextHandDelayMs = options.nextHandDelayMs ?? 1150;
+    this.nextHandDelayMs = options.nextHandDelayMs ?? 3300;
 
     // Periodic grace sweep & closed-room eviction
     this.sweepInterval = setInterval(() => {

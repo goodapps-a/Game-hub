@@ -323,19 +323,6 @@ export const SHOP_ITEMS_DEMO: readonly ShopItem[] = [
     motif: 'arch',
   },
   {
-    id: 'af-turquoise-star',
-    section: 'avatars_frames',
-    name: 'نشان شمسه فیروزه',
-    subtitle: 'آواتار هندسی هشت‌پر',
-    description:
-      'آواتار مینیمال برگرفته از شمسه‌های کاشی‌کاری ایرانی.',
-    price: 600,
-    currency: 'coins',
-    rarity: 'common',
-    palette: ['#148A8A', '#13294B', '#D6B46A'],
-    motif: 'star',
-  },
-  {
     id: 'af-crown-frame',
     section: 'avatars_frames',
     name: 'قاب تاج حاکم',

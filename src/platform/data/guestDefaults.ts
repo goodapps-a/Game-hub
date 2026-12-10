@@ -101,6 +101,8 @@ export function getOrCreateGuestNumericCode(): string {
 const COSMETICS_STORAGE_KEY = 'eyvan_local_cosmetics_v1';
 
 export interface LocalCosmeticPreferences {
+  username?: string;
+  avatarCode?: UserProfile['avatarCode'];
   bannerCode?: UserProfile['bannerCode'];
   customAvatarUrl?: string | null;
   customBannerUrl?: string | null;
@@ -145,9 +147,27 @@ export function loadLocalCosmetics(): LocalCosmeticPreferences {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: LocalCosmeticPreferences = {};
     if (
+      typeof parsed.username === 'string' &&
+      validateUsernameFormat(parsed.username).valid
+    ) {
+      out.username = parsed.username.trim();
+    }
+    if (
+      typeof parsed.avatarCode === 'string' &&
+      /^(nft_[a-z_]{2,24}|portrait|shamsa|turquoise|lapis|jade)$/.test(
+        parsed.avatarCode
+      )
+    ) {
+      out.avatarCode = parsed.avatarCode as UserProfile['avatarCode'];
+    }
+    if (
       parsed.bannerCode === 'royal' ||
       parsed.bannerCode === 'garden' ||
       parsed.bannerCode === 'ruby' ||
+      parsed.bannerCode === 'persepolis_storm' ||
+      parsed.bannerCode === 'isfahan_night' ||
+      parsed.bannerCode === 'damavand_snow' ||
+      parsed.bannerCode === 'shiraz_petals' ||
       parsed.bannerCode === 'none'
     ) {
       out.bannerCode = parsed.bannerCode;
@@ -265,16 +285,24 @@ export function createInitialGuestProfile(themeMode: ThemeMode): UserProfile {
       ? 'af-banner-garden'
       : cosmetics.bannerCode === 'ruby'
         ? 'af-banner-ruby'
-        : cosmetics.bannerCode === 'none'
-          ? undefined
-          : 'af-banner-royal';
+        : cosmetics.bannerCode === 'persepolis_storm'
+          ? 'af-banner-persepolis-storm'
+          : cosmetics.bannerCode === 'isfahan_night'
+            ? 'af-banner-isfahan-night'
+            : cosmetics.bannerCode === 'damavand_snow'
+              ? 'af-banner-damavand-snow'
+              : cosmetics.bannerCode === 'shiraz_petals'
+                ? 'af-banner-shiraz-petals'
+                : cosmetics.bannerCode === 'none'
+                  ? undefined
+                  : 'af-banner-royal';
 
   return {
     id: guestId,
     accountCode: getOrCreateGuestNumericCode(),
-    username: guestId,
+    username: cosmetics.username ?? guestId,
     bio: cosmetics.bio ?? '',
-    avatarCode: 'portrait',
+    avatarCode: cosmetics.avatarCode ?? 'nft_rostam',
     customAvatarUrl: cosmetics.customAvatarUrl ?? null,
     bannerCode: cosmetics.bannerCode ?? 'royal',
     customBannerUrl: null,

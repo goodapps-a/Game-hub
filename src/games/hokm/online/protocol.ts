@@ -294,7 +294,33 @@ const ACTION_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
 const CARD_ID_RE = /^(hearts|diamonds|clubs|spades)-(2|3|4|5|6|7|8|9|10|J|Q|K|A)$/;
 const VALID_SEATS = new Set<Seat>(['south', 'east', 'north', 'west']);
 const VALID_SUITS = new Set<Suit>(['hearts', 'diamonds', 'clubs', 'spades']);
-const VALID_AVATARS = new Set(['portrait', 'shamsa', 'turquoise', 'lapis', 'jade']);
+const VALID_AVATARS = new Set([
+  'portrait',
+  'shamsa',
+  'turquoise',
+  'lapis',
+  'jade',
+  'nft_rostam',
+  'nft_queen',
+  'nft_prince',
+  'nft_falconer',
+  'nft_cyrus',
+  'nft_anahita',
+  'nft_kaveh',
+  'nft_hafez',
+  'nft_lion',
+  'nft_cheetah',
+  'nft_simurgh',
+  'nft_guardian',
+  'nft_homa',
+  'nft_parthian',
+  'nft_tehran',
+  'nft_poet',
+  'nft_darvish',
+  'nft_qajar',
+  'nft_shirin',
+  'nft_pahlavan',
+]);
 
 const UTF8_ENCODER = new TextEncoder();
 

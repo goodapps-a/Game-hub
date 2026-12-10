@@ -46,7 +46,10 @@ import {
 } from '../cloudflare/src/lib/auth/securityPolicy';
 import { EyvanDatabase } from './database';
 import { HokmRoomManager } from './roomManager';
-import { getOrGenerateVoiceCalloutWav } from './ttsService';
+import {
+  getOrGenerateTutorialCoachAudio,
+  getOrGenerateVoiceCalloutWav,
+} from './ttsService';
 
 export interface ExpressAppConfig {
   readonly isProduction: boolean;
@@ -321,6 +324,27 @@ export function createEyvanExpressApp(deps: CreateEyvanExpressAppDeps): EyvanExp
   app.post('/api/tts/callout', async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     await handleVoiceCalloutTts(String(body.calloutId ?? ''), res);
+  });
+
+  // High-quality compressed Gemini 3.8 Flash TTS for scripted Hokm Tutorial Coach (Parvin)
+  app.get('/api/tutorial/coach-voice/:lineId', async (req: Request, res: Response) => {
+    const cleanId = String(req.params.lineId ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '');
+    if (!cleanId) {
+      res.status(400).json({ ok: false, message: 'شناسه گفتگوی مربی نامعتبر است.' });
+      return;
+    }
+    const result = await getOrGenerateTutorialCoachAudio(cleanId);
+    if (result.ok === false) {
+      res.status(result.status).json({ ok: false, message: result.message });
+      return;
+    }
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Length', String(result.audio.byteLength));
+    res.status(200).send(result.audio);
   });
 
   // Central Platform Authentication (`/api/auth/*` — shared handler with Cloudflare Workers)

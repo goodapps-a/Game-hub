@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChatListSkeleton, ChatMessagesSkeleton } from '../components/ChatSkeletons';
 import {
   AlertCircle,
   ArrowLeft,
@@ -1025,9 +1026,10 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
   // =========================================================================
   if (authLoading) {
     return (
-      <div className="py-20 flex flex-col items-center justify-center gap-3 theme-muted">
-        <Loader2 className="w-6 h-6 animate-spin theme-accent-teal" />
-        <span className="text-xs font-bold">در حال بارگذاری گفتگوها...</span>
+      <div className="max-w-3xl mx-auto pb-8">
+        <div className="eyvan-card rounded-2xl overflow-hidden border border-[var(--eyvan-line)]">
+          <ChatListSkeleton count={6} />
+        </div>
       </div>
     );
   }
@@ -1252,10 +1254,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
         {/* Group Messages Stream */}
         <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-3 space-y-2 max-w-3xl w-full mx-auto">
           {groupMessagesLoading ? (
-            <div className="py-16 flex items-center justify-center gap-2 theme-muted text-xs font-bold">
-              <Loader2 className="w-4 h-4 animate-spin theme-accent-teal" />
-              <span>در حال دریافت پیام‌های گروه...</span>
-            </div>
+            <ChatMessagesSkeleton />
           ) : groupMessages.length === 0 ? (
             <div className="py-16 text-center space-y-1.5">
               <p className="text-xs font-extrabold theme-heading">
@@ -2071,12 +2070,9 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
             </div>
           </div>
 
-          {/* Loading State */}
+          {/* Shimmer Shadow Skeletons while conversations load */}
           {initialLoading ? (
-            <div className="py-10 flex items-center justify-center gap-2 theme-muted text-xs font-bold">
-              <Loader2 className="w-4 h-4 animate-spin theme-accent-teal" />
-              <span>در حال بارگذاری گفتگوها...</span>
-            </div>
+            <ChatListSkeleton count={5} />
           ) : unifiedChats.length === 0 ? (
             <div className="py-10 px-4 text-center space-y-1.5">
               <p className="text-xs font-extrabold theme-heading">
@@ -2223,10 +2219,7 @@ export const FriendsPage: React.FC<FriendsPageProps> = ({
           className="eyvan-card rounded-2xl overflow-hidden border border-[var(--eyvan-line)] divide-y divide-[var(--eyvan-line)]"
         >
           {initialLoading ? (
-            <div className="py-10 flex items-center justify-center gap-2 theme-muted text-xs font-bold">
-              <Loader2 className="w-4 h-4 animate-spin theme-accent-teal" />
-              <span>در حال بارگذاری گروه‌ها...</span>
-            </div>
+            <ChatListSkeleton count={4} />
           ) : groups.length === 0 ? (
             <div className="py-12 px-4 text-center space-y-2.5">
               <div className="w-12 h-12 mx-auto rounded-full theme-subcard border border-[var(--eyvan-line)] flex items-center justify-center">

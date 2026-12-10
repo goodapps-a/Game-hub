@@ -62,10 +62,13 @@ export function createInitialMatchState(
 export function startShufflingHand(
   state: HokmState,
   hakemOverride?: Seat,
-  rng: RandomFn = Math.random
+  rng: RandomFn = Math.random,
+  fixedDeck?: readonly Card[]
 ): HokmState {
   const hakem = hakemOverride ?? state.hakem;
-  const freshDeck = shuffleDeck(createStandardDeck(), rng);
+  const freshDeck = fixedDeck
+    ? [...fixedDeck]
+    : shuffleDeck(createStandardDeck(), rng);
   assertDeckIntegrity(freshDeck, HOKM_CONFIG.STANDARD_DECK_SIZE);
 
   return {

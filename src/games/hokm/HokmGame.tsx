@@ -20,12 +20,14 @@ import {
   startShufflingHand,
 } from './engine/gameEngine';
 import { pickRandomLegalCard, pickRandomTrumpSuit } from './engine/simulator';
+import { pickRandomSeat } from './engine/turns';
 import { hokmSound } from './audio/soundEffects';
 import { preloadCardArtwork } from './components/PlayingCard';
 import {
   EYVAN_CLASSIC_DECK_ID,
   deckRuntime,
 } from '../../platform/decks';
+import type { EquippedSlotsMap } from '../../platform/items/itemTypes';
 import {
   FlyingDealCard,
   HokmTable,
@@ -43,6 +45,9 @@ interface HokmGameProps {
   deckId?: string;
   cardBackId?: string;
   gameEffectId?: string;
+  ownedItemIds?: readonly string[];
+  equippedSlots?: EquippedSlotsMap;
+  onEquipItemById?: (itemId: string) => void;
   targetMatchScore?: number;
   soundEnabled: boolean;
   animationSpeed: AnimationSpeed;
@@ -60,6 +65,9 @@ export const HokmGame: React.FC<HokmGameProps> = ({
   deckId = EYVAN_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
+  ownedItemIds,
+  equippedSlots,
+  onEquipItemById,
   targetMatchScore = HOKM_CONFIG.DEFAULT_MATCH_TARGET_SCORE,
   soundEnabled,
   animationSpeed,
@@ -71,10 +79,10 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     1,
     Math.min(7, Math.floor(targetMatchScore) || HOKM_CONFIG.DEFAULT_MATCH_TARGET_SCORE)
   );
-  const [configuredHakem] = useState<Seat>('south');
+  const initialHakemRef = useRef<Seat>(pickRandomSeat());
   const [state, setState] = useState<HokmState>(() =>
     createInitialMatchState({
-      initialHakem: 'south',
+      initialHakem: initialHakemRef.current,
       targetMatchScore: safeTargetScore,
     })
   );
@@ -98,6 +106,8 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     useState<TrickCollectPhase>('idle');
   const [collectingWinnerTeam, setCollectingWinnerTeam] =
     useState<TeamId | null>(null);
+  const [collectingWinnerSeat, setCollectingWinnerSeat] =
+    useState<Seat | null>(null);
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [showGameStartBanner, setShowGameStartBanner] = useState(false);
 
@@ -439,11 +449,12 @@ export const HokmGame: React.FC<HokmGameProps> = ({
   );
 
   useEffect(() => {
+    const firstHakem = initialHakemRef.current;
     const initial = createInitialMatchState({
-      initialHakem: 'south',
+      initialHakem: firstHakem,
       targetMatchScore: safeTargetScore,
     });
-    const shuffling = startShufflingHand(initial, 'south');
+    const shuffling = startShufflingHand(initial, firstHakem);
     beginShuffleAndInitialDeal(shuffling);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -545,23 +556,28 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     state.phase,
   ]);
 
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+
   const executeCardPlay = useCallback((seat: Seat, cardId: string) => {
-    let wasTrumpCut = false;
+    const cur = latestStateRef.current;
+    if (cur.phase !== 'PLAYING_TRICK' || cur.currentTurn !== seat) {
+      return;
+    }
+    const cardObj = cur.hands[seat].find((c) => c.id === cardId);
+    const wasTrumpCut = Boolean(
+      cur.trumpSuit &&
+        cardObj &&
+        cur.currentTrick.length >= 1 &&
+        cur.currentTrick[0].card.suit !== cur.trumpSuit &&
+        cardObj.suit === cur.trumpSuit
+    );
+
     setState((prev) => {
       if (prev.phase !== 'PLAYING_TRICK' || prev.currentTurn !== seat) {
         return prev;
       }
-      const next = playCard(prev, seat, cardId);
-      const played = next.currentTrick[next.currentTrick.length - 1];
-      if (
-        prev.trumpSuit &&
-        next.currentTrick.length >= 2 &&
-        next.currentTrick[0].card.suit !== prev.trumpSuit &&
-        played?.card.suit === prev.trumpSuit
-      ) {
-        wasTrumpCut = true;
-      }
-      return next;
+      return playCard(prev, seat, cardId);
     });
     if (wasTrumpCut) {
       hokmSound.playTrumpCut();
@@ -573,7 +589,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     }
   }, []);
 
-  // Simulated seats play legal cards automatically
+  // Simulated seats play legal cards automatically (with a dramatic beat after a trump cut)
   useEffect(() => {
     if (
       state.phase !== 'PLAYING_TRICK' ||
@@ -586,6 +602,14 @@ export const HokmGame: React.FC<HokmGameProps> = ({
       return;
     }
 
+    const latestTrickPlay = state.currentTrick[state.currentTrick.length - 1];
+    const latestWasTrumpCut = Boolean(
+      state.trumpSuit &&
+        state.currentTrick.length >= 2 &&
+        state.currentTrick[0].card.suit !== state.trumpSuit &&
+        latestTrickPlay?.card.suit === state.trumpSuit
+    );
+
     const runId = runIdRef.current;
     const seat = state.currentTurn;
     const timerId = schedule(
@@ -596,7 +620,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
         );
         executeCardPlay(seat, chosen.id);
       },
-      560,
+      latestWasTrumpCut ? 1140 : 560,
       runId
     );
     return () => window.clearTimeout(timerId);
@@ -610,6 +634,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     state.currentTurn,
     state.hands,
     state.phase,
+    state.trumpSuit,
     trickCollectPhase,
   ]);
 
@@ -623,11 +648,19 @@ export const HokmGame: React.FC<HokmGameProps> = ({
     }
 
     const runId = runIdRef.current;
-    const { winnerTeam } = state.lastCompletedTrick;
+    const { winnerTeam, winnerSeat } = state.lastCompletedTrick;
+    const lastPlayed = state.currentTrick[state.currentTrick.length - 1];
+    const endedWithTrumpCut = Boolean(
+      state.trumpSuit &&
+        state.currentTrick.length >= 2 &&
+        state.currentTrick[0].card.suit !== state.trumpSuit &&
+        lastPlayed?.card.suit === state.trumpSuit
+    );
 
     schedule(
       () => {
         setCollectingWinnerTeam(winnerTeam);
+        setCollectingWinnerSeat(winnerSeat);
         setTrickCollectPhase('stacking');
         hokmSound.playTrickGather();
 
@@ -640,6 +673,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
               () => {
                 setTrickCollectPhase('idle');
                 setCollectingWinnerTeam(null);
+                setCollectingWinnerSeat(null);
                 setState((prev) => {
                   if (prev.phase !== 'TRICK_COMPLETE') return prev;
                   const collected = collectCompletedTrick(prev);
@@ -669,12 +703,12 @@ export const HokmGame: React.FC<HokmGameProps> = ({
           runId
         );
       },
-      520,
+      endedWithTrumpCut ? 1220 : 520,
       runId
     );
-  }, [schedule, state.lastCompletedTrick, state.phase]);
+  }, [schedule, state.currentTrick, state.lastCompletedTrick, state.phase, state.trumpSuit]);
 
-  // Seamless auto-next-hand after physical card scatter -> flying score -> sweep & shuffle
+  // Seamless auto-next-hand after unhurried staggered card throw -> table rest -> sweeping gather & riffle shuffle
   useEffect(() => {
     if (state.phase !== 'HAND_COMPLETE') return;
     const runId = runIdRef.current;
@@ -684,7 +718,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
         const next = startNextHand(state, nextHakem);
         beginShuffleAndInitialDeal(next);
       },
-      2350,
+      3450,
       runId
     );
     return () => window.clearTimeout(timerId);
@@ -719,9 +753,11 @@ export const HokmGame: React.FC<HokmGameProps> = ({
   );
 
   const handleStartNewMatch = useCallback(() => {
-    const fresh = resetMatch(safeTargetScore, configuredHakem);
+    const nextHakem = pickRandomSeat();
+    initialHakemRef.current = nextHakem;
+    const fresh = resetMatch(safeTargetScore, nextHakem);
     beginShuffleAndInitialDeal(fresh);
-  }, [beginShuffleAndInitialDeal, configuredHakem, safeTargetScore]);
+  }, [beginShuffleAndInitialDeal, safeTargetScore]);
 
   return (
     <HokmTable
@@ -739,12 +775,16 @@ export const HokmGame: React.FC<HokmGameProps> = ({
       showGameStartBanner={showGameStartBanner}
       trickCollectPhase={trickCollectPhase}
       collectingWinnerTeam={collectingWinnerTeam}
+      collectingWinnerSeat={collectingWinnerSeat}
       playerName={playerName}
       playerAvatarSrc={playerAvatarSrc}
       tableSkinId={tableSkinId}
       deckId={deckId}
       cardBackId={cardBackId}
       gameEffectId={gameEffectId}
+      ownedItemIds={ownedItemIds}
+      equippedSlots={equippedSlots}
+      onEquipItemById={onEquipItemById}
       reducedMotion={reducedMotion}
       canHumanPlay={canHumanPlay}
       exitConfirmOpen={exitConfirmOpen}

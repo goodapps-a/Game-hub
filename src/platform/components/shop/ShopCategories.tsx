@@ -34,7 +34,7 @@ const SECTION_ICONS: Record<
 };
 
 /**
- * Structured 1-tap category switcher bar using clean architectural tabs (not pill spam).
+ * Architectural editorial category rail with crisp active underline indicator.
  */
 export const ShopCategories: React.FC<ShopCategoriesProps> = ({
   sections,
@@ -45,26 +45,36 @@ export const ShopCategories: React.FC<ShopCategoriesProps> = ({
     <nav
       aria-label="دسته‌بندی‌های فروشگاه"
       data-testid="shop-categories"
-      className="flex items-center md:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto md:overflow-visible pb-1 -mx-0.5 px-0.5 no-scrollbar"
+      className="flex items-center gap-x-1 sm:gap-x-1.5 gap-y-0.5 overflow-x-auto md:flex-wrap md:overflow-visible border-b border-[var(--eyvan-line)] no-scrollbar"
     >
       <button
         type="button"
         data-shop-category="all"
         aria-pressed={activeCategory === 'all'}
         onClick={() => onSelectCategory('all')}
-        className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
+        className={`relative min-h-[42px] px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
           activeCategory === 'all'
-            ? 'bg-[#0D8A8A] border-[#0D8A8A] text-white'
-            : 'eyvan-card theme-muted hover:theme-heading'
+            ? 'theme-heading'
+            : 'theme-muted hover:theme-heading'
         }`}
       >
         <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
         <span>همه دسته‌ها</span>
+        {activeCategory === 'all' && (
+          <span className="absolute bottom-0 inset-x-1.5 h-[2.5px] rounded-t-full bg-[#D4AE58]" />
+        )}
       </button>
 
       {sections.map((section) => {
         const active = activeCategory === section.id;
         const Icon = SECTION_ICONS[section.id];
+        const barColor =
+          section.id === 'toman_topup'
+            ? 'bg-[#22C55E]'
+            : section.id === 'daily_deals' || section.id === 'table_themes'
+              ? 'bg-[#D4AE58]'
+              : 'bg-[#19A2A2]';
+
         return (
           <button
             key={section.id}
@@ -72,18 +82,21 @@ export const ShopCategories: React.FC<ShopCategoriesProps> = ({
             data-shop-category={section.id}
             aria-pressed={active}
             onClick={() => onSelectCategory(section.id)}
-            className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
-              active
-                ? section.id === 'daily_deals'
-                  ? 'bg-[#D4AE58] border-[#D4AE58] text-[#0B1528]'
-                  : section.id === 'toman_topup'
-                    ? 'bg-[#15803D] border-[#15803D] text-white'
-                    : 'bg-[#0D8A8A] border-[#0D8A8A] text-white'
-                : 'eyvan-card theme-muted hover:theme-heading'
+            className={`relative min-h-[42px] px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--eyvan-teal)] ${
+              active ? 'theme-heading' : 'theme-muted hover:theme-heading'
             }`}
           >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <Icon
+              className={`w-3.5 h-3.5 shrink-0 ${
+                active ? 'theme-accent-gold' : 'opacity-75'
+              }`}
+            />
             <span>{section.title}</span>
+            {active && (
+              <span
+                className={`absolute bottom-0 inset-x-1.5 h-[2.5px] rounded-t-full ${barColor}`}
+              />
+            )}
           </button>
         );
       })}

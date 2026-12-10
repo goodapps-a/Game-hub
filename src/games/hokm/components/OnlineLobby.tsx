@@ -33,7 +33,7 @@ import {
   sanitizeUsername,
 } from '../online/protocol';
 import { ConnectionState } from '../online/client';
-import { PLATFORM_ASSETS } from '../../../platform/data/assets';
+import { PLATFORM_ASSETS, resolveAvatarImageSrc } from '../../../platform/data/assets';
 import { toPersianDigits } from '../../../platform/theme/tokens';
 import {
   FriendListItem,
@@ -50,15 +50,20 @@ export const ONLINE_AVATAR_OPTIONS: readonly {
   label: string;
   src: string;
 }[] = [
-  { code: 'portrait', label: 'امیر', src: PLATFORM_ASSETS.userAvatar },
-  { code: 'shamsa', label: 'پروین', src: PLATFORM_ASSETS.avatarParvin },
-  { code: 'turquoise', label: 'سهراب', src: PLATFORM_ASSETS.avatarSohrab },
-  { code: 'jade', label: 'فرهاد', src: PLATFORM_ASSETS.avatarFarhad },
+  { code: 'nft_cyrus', label: 'کوروش', src: PLATFORM_ASSETS.nftCyrus },
+  { code: 'nft_anahita', label: 'آناهیتا', src: PLATFORM_ASSETS.nftAnahita },
+  { code: 'nft_rostam', label: 'رستم', src: PLATFORM_ASSETS.nftRostam },
+  { code: 'nft_queen', label: 'شهبانو', src: PLATFORM_ASSETS.nftQueen },
+  { code: 'nft_lion', label: 'شیر زرین', src: PLATFORM_ASSETS.nftLion },
+  { code: 'nft_homa', label: 'هما', src: PLATFORM_ASSETS.nftHoma },
+  { code: 'nft_cheetah', label: 'یوزپلنگ', src: PLATFORM_ASSETS.nftCheetah },
+  { code: 'nft_simurgh', label: 'سیمرغ', src: PLATFORM_ASSETS.nftSimurgh },
+  { code: 'nft_shirin', label: 'شیرین', src: PLATFORM_ASSETS.nftShirin },
+  { code: 'nft_pahlavan', label: 'پهلوان', src: PLATFORM_ASSETS.nftPahlavan },
 ];
 
 export function getAvatarSrcByCode(avatarCode: string): string {
-  const found = ONLINE_AVATAR_OPTIONS.find((a) => a.code === avatarCode);
-  return found ? found.src : PLATFORM_ASSETS.userAvatar;
+  return resolveAvatarImageSrc(avatarCode);
 }
 
 const SEAT_PERSIAN_LABELS: Record<Seat, string> = {

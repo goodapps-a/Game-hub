@@ -8,6 +8,11 @@ import {
 import { UserProfile } from '../../types/platform';
 import { ProfileAvatar } from '../TopBar';
 
+import {
+  AnimatedBannerOverlay,
+  resolveAnimatedBannerTheme,
+} from './AnimatedBannerOverlay';
+
 interface PlayerBannerStageProps {
   bannerItemIdOrCode?: string | null;
   customBannerUrl?: string | null;
@@ -25,6 +30,9 @@ export const PlayerBannerStage: React.FC<PlayerBannerStageProps> = ({
 }) => {
   const resolved = getBannerVisual(bannerItemIdOrCode);
   const src = customBannerUrl || resolved.imageSrc;
+  const animatedTheme = customBannerUrl
+    ? null
+    : resolveAnimatedBannerTheme(bannerItemIdOrCode ?? resolved.code);
 
   if (!src) {
     return (
@@ -40,16 +48,19 @@ export const PlayerBannerStage: React.FC<PlayerBannerStageProps> = ({
   }
 
   return (
-    <img
-      src={src}
-      alt={resolved.label}
-      decoding="async"
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      className={`w-full h-full object-cover object-center brightness-[1.02] contrast-[1.04] ${
-        interactive ? 'transition-transform duration-300 group-hover:scale-[1.03]' : ''
-      } ${className}`}
-    />
+    <div className="relative w-full h-full overflow-hidden">
+      <img
+        src={src}
+        alt={resolved.label}
+        decoding="async"
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        className={`w-full h-full object-cover object-center brightness-[1.02] contrast-[1.04] ${
+          interactive ? 'transition-transform duration-300 group-hover:scale-[1.03]' : ''
+        } ${className}`}
+      />
+      {animatedTheme && <AnimatedBannerOverlay theme={animatedTheme} />}
+    </div>
   );
 };
 

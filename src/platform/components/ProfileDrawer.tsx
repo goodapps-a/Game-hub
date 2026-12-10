@@ -101,6 +101,7 @@ export const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
         if (view === 'settings' && settingsSection !== null) {
           setSettingsSection(null);
         } else if (view !== 'overview') {

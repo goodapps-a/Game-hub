@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { PlatformTabId, ThemeMode, UserProfile } from '../types/platform';
-import { PLATFORM_ASSETS } from '../data/assets';
+import { resolveAvatarImageSrc } from '../data/assets';
 import { EyvanLogo } from '../theme/PersianPatterns';
 import { toPersianDigits } from '../theme/tokens';
 import { computeXpProgress } from '../utils/profileMetrics';
@@ -37,13 +37,15 @@ export const ProfileAvatar: React.FC<{
           ? 'w-11 h-11 text-sm'
           : 'w-9 h-9 text-xs';
 
-  if (customAvatarUrl) {
+  const resolvedImgSrc = customAvatarUrl || resolveAvatarImageSrc(avatarCode);
+
+  if (resolvedImgSrc) {
     return (
       <div
         className={`${dims} rounded-full overflow-hidden shrink-0 border-2 border-[#D4AE58] shadow-[0_0_12px_rgba(212,174,88,0.3)] bg-[#13294B]`}
       >
         <img
-          src={customAvatarUrl}
+          src={resolvedImgSrc}
           alt={username}
           decoding="sync"
           loading="eager"
@@ -53,32 +55,13 @@ export const ProfileAvatar: React.FC<{
     );
   }
 
-  if (avatarCode === 'portrait') {
-    return (
-      <div
-        className={`${dims} rounded-full overflow-hidden shrink-0 border-2 border-[#D4AE58] shadow-[0_0_10px_rgba(212,174,88,0.28)] bg-[#13294B]`}
-      >
-        <img
-          src={PLATFORM_ASSETS.userAvatar}
-          alt={username}
-          decoding="sync"
-          loading="eager"
-          className="w-full h-full object-cover"
-        />
-      </div>
-    );
-  }
-
-  const palette: Record<
-    Exclude<UserProfile['avatarCode'], 'portrait'>,
-    { bg: string; ring: string }
-  > = {
+  const palette: Record<string, { bg: string; ring: string }> = {
     shamsa: { bg: '#13294B', ring: '#E6C167' },
     turquoise: { bg: '#0D8A8A', ring: '#E6C167' },
     lapis: { bg: '#1E3A63', ring: '#19A2A2' },
     jade: { bg: '#155947', ring: '#E6C167' },
   };
-  const colors = palette[avatarCode];
+  const colors = palette[avatarCode] ?? palette.shamsa;
 
   return (
     <div

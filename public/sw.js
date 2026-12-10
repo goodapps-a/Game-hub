@@ -11,7 +11,7 @@
  *   for static shell + offline Hokm practice without faking online availability.
  */
 
-const CACHE_VERSION = 'eyvan-static-v1';
+const CACHE_VERSION = 'eyvan-static-v3';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const STATIC_ASSET_CACHE = `${CACHE_VERSION}-assets`;
 const VALID_CACHES = new Set([APP_SHELL_CACHE, STATIC_ASSET_CACHE]);
@@ -42,10 +42,13 @@ const BYPASS_PATH_PREFIXES = [
   '/@react-refresh',
   '/@fs/',
   '/node_modules/',
+  '/src/',
 ];
 
 const SAFE_STATIC_EXT_RE =
-  /\.(?:js|mjs|css|png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i;
+  /\.(?:js|mjs|css|png|jpg|jpeg|webp|svg|ico|woff2?|mp3|webmanifest)$/i;
+
+const IMMUTABLE_HASHED_ASSET_RE = /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i;
 
 function shouldBypassRequest(request, url) {
   // Never touch non-GET requests (POST/PUT/PATCH/DELETE/etc.)
@@ -78,6 +81,7 @@ function shouldBypassRequest(request, url) {
 }
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(APP_SHELL_CACHE).then((cache) =>
       Promise.allSettled(
@@ -154,27 +158,54 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Safe static assets only -> Stale-While-Revalidate (hashed bundles + icons + images)
+  // 2. Hashed immutable Vite assets (/assets/*-[hash].ext) -> Strict Cache-First
+  //    Zero repeated bandwidth downloads on navigation or modal open!
+  if (IMMUTABLE_HASHED_ASSET_RE.test(url.pathname)) {
+    event.respondWith(
+      caches.open(STATIC_ASSET_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const response = await fetch(request);
+          if (
+            response &&
+            response.status === 200 &&
+            response.type === 'basic' &&
+            !response.headers.get('cache-control')?.includes('no-store') &&
+            !response.headers.get('cache-control')?.includes('private')
+          ) {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          return Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // 3. Other safe static assets (icons, manifest, SFX) -> Cache-First with silent background refresh only when online
   if (SAFE_STATIC_EXT_RE.test(url.pathname)) {
     event.respondWith(
       caches.open(STATIC_ASSET_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (
-              response &&
-              response.status === 200 &&
-              response.type === 'basic' &&
-              !response.headers.get('cache-control')?.includes('no-store') &&
-              !response.headers.get('cache-control')?.includes('private')
-            ) {
-              cache.put(request, response.clone()).catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => cached || Response.error());
-
-        return cached || networkPromise;
+        if (cached) return cached;
+        try {
+          const response = await fetch(request);
+          if (
+            response &&
+            response.status === 200 &&
+            response.type === 'basic' &&
+            !response.headers.get('cache-control')?.includes('no-store') &&
+            !response.headers.get('cache-control')?.includes('private')
+          ) {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          return Response.error();
+        }
       })
     );
   }

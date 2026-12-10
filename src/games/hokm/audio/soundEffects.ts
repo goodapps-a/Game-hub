@@ -261,124 +261,133 @@ class HokmSoundEngine {
   }
 
   /**
-   * Deep, heavy, bassy cinematic Trump Cut ("بریدن") table-shatter impact:
-   * - Massive sub-bass seismic boom (120Hz -> 26Hz)
-   * - Heavy low wooden table crack & splintering crunch
-   * - Zero high cheesy brass/bell synths
+   * Tactile, weighty, studio-clean Trump Cut ("بریدن") impact:
+   * - Clean walnut table thud (122Hz -> 44Hz sine body + 185Hz -> 64Hz warm wood resonance)
+   * - Crisp real card-whip double snap transient right on contact
+   * - Subtle antique-gold / Persian daf harmonic shimmer tail (ZERO harsh sawtooth buzz!)
    */
   public playTrumpCut(): void {
     if (!this.enabled || !this.hasUserGesture) return;
 
-    // Layer 1: Low-pitched double card slam onto heavy wood
+    // Layer 1: Crisp real playing-card snap timed right with card touchdown
     const key1 = PLAY_KEYS[this.playCursor % PLAY_KEYS.length];
     const key2 = PLAY_KEYS[(this.playCursor + 1) % PLAY_KEYS.length];
     this.playCursor += 2;
-    this.trigger(key1, 0.95, 0.01, 0.62, 0);
-    this.trigger(key2, 0.85, 0.01, 0.5, 0.032);
+    this.trigger(key1, 0.92, 0.015, 0.88, 0.09);
+    this.trigger(key2, 0.72, 0.015, 0.66, 0.125);
 
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     try {
       const now = ctx.currentTime;
+      const impactAt = now + 0.095;
 
-      // Warm soft-clipping saturator for visceral sub punch
-      const curve = new Float32Array(256);
-      for (let i = 0; i < 256; i++) {
-        const x = (i * 2) / 256 - 1;
-        curve[i] = Math.tanh(x * 3.2);
+      // Subtle master warm limiter (gentle soft curve — zero ugly distortion)
+      const master = ctx.createGain();
+      master.gain.value = 0.78;
+      master.connect(ctx.destination);
+
+      // Beat 1: Quick airy wrist-flick whip before touchdown (0ms -> 95ms)
+      const whipLen = Math.floor(ctx.sampleRate * 0.11);
+      const whipBuf = ctx.createBuffer(1, whipLen, ctx.sampleRate);
+      const whipData = whipBuf.getChannelData(0);
+      for (let i = 0; i < whipLen; i++) {
+        const u = i / whipLen;
+        const env = Math.sin(u * Math.PI) * u;
+        whipData[i] = (Math.random() * 2 - 1) * env;
       }
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = curve;
-      shaper.oversample = '2x';
-      const masterPunch = ctx.createGain();
-      masterPunch.gain.value = 0.78;
-      shaper.connect(masterPunch);
-      masterPunch.connect(ctx.destination);
+      const whipSrc = ctx.createBufferSource();
+      whipSrc.buffer = whipBuf;
+      const whipFilter = ctx.createBiquadFilter();
+      whipFilter.type = 'bandpass';
+      whipFilter.Q.value = 2.2;
+      whipFilter.frequency.setValueAtTime(1400, now);
+      whipFilter.frequency.exponentialRampToValueAtTime(420, impactAt);
+      const whipGain = ctx.createGain();
+      whipGain.gain.setValueAtTime(0.001, now);
+      whipGain.gain.linearRampToValueAtTime(0.14, now + 0.065);
+      whipGain.gain.exponentialRampToValueAtTime(0.001, impactAt + 0.01);
+      whipSrc.connect(whipFilter);
+      whipFilter.connect(whipGain);
+      whipGain.connect(master);
+      whipSrc.start(now);
+      whipSrc.stop(impactAt + 0.02);
 
-      // Layer 2: Deep chest-thumping sub-bass drop (118Hz -> 24Hz)
+      // Beat 2: Deep, tight, clean low-end walnut table thud (122Hz -> 44Hz)
       const subOsc = ctx.createOscillator();
       const subGain = ctx.createGain();
       subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(118, now);
-      subOsc.frequency.exponentialRampToValueAtTime(44, now + 0.09);
-      subOsc.frequency.exponentialRampToValueAtTime(24, now + 0.58);
-      subGain.gain.setValueAtTime(0.001, now);
-      subGain.gain.linearRampToValueAtTime(0.76, now + 0.008);
-      subGain.gain.exponentialRampToValueAtTime(0.24, now + 0.24);
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
+      subOsc.frequency.setValueAtTime(122, impactAt);
+      subOsc.frequency.exponentialRampToValueAtTime(44, impactAt + 0.14);
+      subOsc.frequency.exponentialRampToValueAtTime(34, impactAt + 0.32);
+      subGain.gain.setValueAtTime(0.001, impactAt);
+      subGain.gain.linearRampToValueAtTime(0.66, impactAt + 0.006);
+      subGain.gain.exponentialRampToValueAtTime(0.18, impactAt + 0.12);
+      subGain.gain.exponentialRampToValueAtTime(0.001, impactAt + 0.34);
       subOsc.connect(subGain);
-      subGain.connect(shaper);
-      subOsc.start(now);
-      subOsc.stop(now + 0.68);
+      subGain.connect(master);
+      subOsc.start(impactAt);
+      subOsc.stop(impactAt + 0.36);
 
-      // Layer 3: Hollow mahogany table body thud (155Hz -> 42Hz)
-      const bodyOsc = ctx.createOscillator();
-      const bodyGain = ctx.createGain();
-      bodyOsc.type = 'triangle';
-      bodyOsc.frequency.setValueAtTime(155, now);
-      bodyOsc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
-      bodyGain.gain.setValueAtTime(0.001, now);
-      bodyGain.gain.linearRampToValueAtTime(0.54, now + 0.007);
-      bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      bodyOsc.connect(bodyGain);
-      bodyGain.connect(shaper);
-      bodyOsc.start(now);
-      bodyOsc.stop(now + 0.3);
+      // Warm hollow walnut cabinet knock (192Hz -> 72Hz triangle)
+      const woodOsc = ctx.createOscillator();
+      const woodFilter = ctx.createBiquadFilter();
+      woodFilter.type = 'lowpass';
+      woodFilter.frequency.setValueAtTime(420, impactAt);
+      const woodGain = ctx.createGain();
+      woodOsc.type = 'triangle';
+      woodOsc.frequency.setValueAtTime(192, impactAt);
+      woodOsc.frequency.exponentialRampToValueAtTime(72, impactAt + 0.13);
+      woodGain.gain.setValueAtTime(0.001, impactAt);
+      woodGain.gain.linearRampToValueAtTime(0.42, impactAt + 0.005);
+      woodGain.gain.exponentialRampToValueAtTime(0.001, impactAt + 0.19);
+      woodOsc.connect(woodFilter);
+      woodFilter.connect(woodGain);
+      woodGain.connect(master);
+      woodOsc.start(impactAt);
+      woodOsc.stop(impactAt + 0.21);
 
-      // Layer 4: Wood/table cracking & splintering burst (crackle bursts filtered low-mid)
-      const crackLen = Math.floor(ctx.sampleRate * 0.44);
+      // Beat 3: Short crisp tabletop crack transient (65ms — snappy, never staticky!)
+      const crackLen = Math.floor(ctx.sampleRate * 0.08);
       const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
-      const data = crackBuf.getChannelData(0);
+      const crackData = crackBuf.getChannelData(0);
       for (let i = 0; i < crackLen; i++) {
-        const t = i / ctx.sampleRate;
-        const mainEnv = Math.pow(1 - i / crackLen, 1.85);
-        // Simulate 3 rapid wood-fracture snaps at 0ms, 45ms, 105ms
-        const snap1 = t < 0.03 ? 1.5 : 1;
-        const snap2 = t > 0.042 && t < 0.078 ? 1.45 : 1;
-        const snap3 = t > 0.098 && t < 0.145 ? 1.25 : 1;
-        data[i] = (Math.random() * 2 - 1) * mainEnv * snap1 * snap2 * snap3;
+        const u = i / crackLen;
+        const env = Math.pow(1 - u, 2.8);
+        crackData[i] = (Math.random() * 2 - 1) * env;
       }
       const crackSrc = ctx.createBufferSource();
       crackSrc.buffer = crackBuf;
-
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = 'lowpass';
-      lowpass.Q.value = 1.8;
-      lowpass.frequency.setValueAtTime(1450, now);
-      lowpass.frequency.exponentialRampToValueAtTime(220, now + 0.4);
-
+      const crackFilter = ctx.createBiquadFilter();
+      crackFilter.type = 'bandpass';
+      crackFilter.Q.value = 1.6;
+      crackFilter.frequency.setValueAtTime(1150, impactAt);
+      crackFilter.frequency.exponentialRampToValueAtTime(340, impactAt + 0.07);
       const crackGain = ctx.createGain();
-      crackGain.gain.setValueAtTime(0.001, now);
-      crackGain.gain.linearRampToValueAtTime(0.52, now + 0.008);
-      crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      crackGain.gain.setValueAtTime(0.001, impactAt);
+      crackGain.gain.linearRampToValueAtTime(0.32, impactAt + 0.004);
+      crackGain.gain.exponentialRampToValueAtTime(0.001, impactAt + 0.075);
+      crackSrc.connect(crackFilter);
+      crackFilter.connect(crackGain);
+      crackGain.connect(master);
+      crackSrc.start(impactAt);
+      crackSrc.stop(impactAt + 0.085);
 
-      crackSrc.connect(lowpass);
-      lowpass.connect(crackGain);
-      crackGain.connect(shaper);
-      crackSrc.start(now);
-      crackSrc.stop(now + 0.44);
-
-      // Layer 5: Dark low rumble tail (55Hz + 82.4Hz deep bass fifth)
-      const rumbleFilter = ctx.createBiquadFilter();
-      rumbleFilter.type = 'lowpass';
-      rumbleFilter.frequency.setValueAtTime(260, now + 0.015);
-      rumbleFilter.frequency.exponentialRampToValueAtTime(95, now + 0.65);
-      rumbleFilter.connect(ctx.destination);
-
-      [55.0, 82.41].forEach((freq, idx) => {
+      // Beat 4: Subtle warm antique-gold / Persian daf shimmer overtone (pure sines, 320ms)
+      [523.25, 783.99].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now + 0.015);
-        osc.frequency.linearRampToValueAtTime(freq * 0.94, now + 0.64);
-        g.gain.setValueAtTime(0.0001, now + 0.015);
-        g.gain.linearRampToValueAtTime(idx === 0 ? 0.19 : 0.12, now + 0.04);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.66);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, impactAt + 0.01);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.992, impactAt + 0.34);
+        g.gain.setValueAtTime(0.0001, impactAt + 0.01);
+        g.gain.linearRampToValueAtTime(idx === 0 ? 0.075 : 0.042, impactAt + 0.024);
+        g.gain.exponentialRampToValueAtTime(0.0001, impactAt + 0.34);
         osc.connect(g);
-        g.connect(rumbleFilter);
-        osc.start(now + 0.015);
-        osc.stop(now + 0.68);
+        g.connect(master);
+        osc.start(impactAt + 0.01);
+        osc.stop(impactAt + 0.36);
       });
     } catch {
       // Ignore Web Audio synthesis fallback edge cases
@@ -415,16 +424,35 @@ class HokmSoundEngine {
   }
 
   /**
-   * Realistic staggered card toss/slide flurry when all 4 players throw remaining cards onto the felt.
+   * Unhurried, realistic 4-seat staggered card toss & felt-slide flurry when
+   * players fan their remaining cards onto the table at hand end.
    */
   public playCardScatter(): void {
     if (!this.enabled || !this.hasUserGesture) return;
-    const offsets = [0, 0.065, 0.135, 0.21, 0.295, 0.38, 0.47];
-    offsets.forEach((delay, idx) => {
+    // 4 staggered seat waves matching South -> East -> North -> West toss cadence
+    const waves: ReadonlyArray<{ delay: number; gain: number; rate: number }> = [
+      // South wave
+      { delay: 0.08, gain: 0.48, rate: 0.92 },
+      { delay: 0.17, gain: 0.56, rate: 0.98 },
+      { delay: 0.27, gain: 0.5, rate: 1.03 },
+      // East wave
+      { delay: 0.36, gain: 0.46, rate: 0.9 },
+      { delay: 0.46, gain: 0.54, rate: 0.96 },
+      { delay: 0.56, gain: 0.48, rate: 1.02 },
+      // North wave
+      { delay: 0.66, gain: 0.44, rate: 0.89 },
+      { delay: 0.76, gain: 0.52, rate: 0.95 },
+      { delay: 0.86, gain: 0.46, rate: 1.01 },
+      // West wave
+      { delay: 0.96, gain: 0.46, rate: 0.91 },
+      { delay: 1.07, gain: 0.54, rate: 0.97 },
+      { delay: 1.18, gain: 0.44, rate: 1.04 },
+    ];
+    waves.forEach((w, idx) => {
       const key = DEAL_KEYS[(this.dealCursor + idx) % DEAL_KEYS.length];
-      this.trigger(key, 0.44 + (idx % 2) * 0.12, 0.06, 0.92 + idx * 0.025, delay);
+      this.trigger(key, w.gain, 0.05, w.rate, w.delay);
     });
-    this.dealCursor += offsets.length;
+    this.dealCursor += waves.length;
   }
 
   private ttsBufferCache = new Map<string, AudioBuffer>();

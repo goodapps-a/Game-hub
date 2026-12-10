@@ -188,7 +188,7 @@ export const DEFAULT_PLAYERS: Record<Seat, PlayerInfo> = {
     team: 'myTeam',
     isHuman: true,
     avatarInitials: 'A',
-    avatarSrc: '/src/assets/images/user_avatar_portrait_1795183077837.jpg',
+    avatarSrc: '/src/assets/images/avatars/nft_cyrus.jpg',
     accentColor: '#148A8A',
   },
   east: {
@@ -198,7 +198,7 @@ export const DEFAULT_PLAYERS: Record<Seat, PlayerInfo> = {
     team: 'opponentTeam',
     isHuman: false,
     avatarInitials: 'S',
-    avatarSrc: '/src/assets/images/avatar_sohrab_1795191911310.jpg',
+    avatarSrc: '/src/assets/images/avatars/nft_rostam.jpg',
     accentColor: '#B83232',
   },
   north: {
@@ -208,7 +208,7 @@ export const DEFAULT_PLAYERS: Record<Seat, PlayerInfo> = {
     team: 'myTeam',
     isHuman: false,
     avatarInitials: 'P',
-    avatarSrc: '/src/assets/images/avatar_parvin_1795191910008.jpg',
+    avatarSrc: '/src/assets/images/avatars/nft_simurgh.jpg',
     accentColor: '#1A6B54',
   },
   west: {
@@ -218,7 +218,7 @@ export const DEFAULT_PLAYERS: Record<Seat, PlayerInfo> = {
     team: 'opponentTeam',
     isHuman: false,
     avatarInitials: 'F',
-    avatarSrc: '/src/assets/images/avatar_farhad_1795191910041.jpg',
+    avatarSrc: '/src/assets/images/avatars/nft_darvish.jpg',
     accentColor: '#8B5A2B',
   },
 };

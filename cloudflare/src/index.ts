@@ -92,6 +92,7 @@ import { handlePaymentsHttpRequest } from './lib/payments/httpHandler';
 import { pruneExpiredGameInvitesBatched } from './lib/social/inviteService';
 import { pruneExpiredPresenceSessionsBatched } from './lib/social/socialService';
 import { RoomInviteCheckSummary } from './lib/social/types';
+import { handleWorkerTtsRequest } from './lib/ttsWorkerHandler';
 
 export { HokmRoomDO, ChatConversationDO };
 
@@ -546,8 +547,23 @@ export default {
       if (payRes) return payRes;
     }
 
+    // 1f) Tutorial Coach & Hokm Voice Callouts (`/api/tutorial/coach-voice/*`, `/api/tts/callout*`)
+    if (
+      url.pathname.startsWith('/api/tutorial/coach-voice/') ||
+      url.pathname.startsWith('/api/tts/callout')
+    ) {
+      const ttsRes = await handleWorkerTtsRequest(request, url.pathname, {
+        geminiApiKey: env.GEMINI_API_KEY,
+        corsHeaders: cors,
+      });
+      if (ttsRes) return ttsRes;
+    }
+
     // 2) R2 asset serving (card artwork, audio, avatars)
     if (url.pathname.startsWith('/r2/') && request.method === 'GET') {
+      if (!env.EYVAN_ASSETS) {
+        return new Response('Not Found', { status: 404 });
+      }
       const key = url.pathname.slice(4);
       if (!key || key.includes('..') || key.startsWith('/')) {
         return new Response('Invalid key', { status: 400 });
@@ -1287,6 +1303,11 @@ export default {
           { status: 503, headers: cors }
         );
       }
+    }
+
+    // 10) Serve built frontend static assets & SPA routes when Workers [assets] is configured
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
     }
 
     return new Response('Not Found', { status: 404, headers: cors });

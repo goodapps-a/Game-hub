@@ -109,18 +109,22 @@ describe('UX Redesign — Pure Profile & Shop Logic + Real Server Profile Endpoi
     const guest: UserProfile = createInitialGuestProfile('dark');
     assert.equal(guest.id, 'guest_player');
 
+    // Legacy non-NFT codes normalize seamlessly to Iranian NFT avatars
     const editedGuest = applyLocalProfileEdit(guest, 'reza_hokm', 'turquoise');
     assert.equal(editedGuest.username, 'reza_hokm');
-    assert.equal(editedGuest.avatarCode, 'turquoise');
+    assert.equal(editedGuest.avatarCode, 'nft_cyrus');
     assert.equal(editedGuest.id, 'guest_player', 'Guest persistent ID must remain invariant');
 
-    const serverSynced = applyServerProfileUpdate(editedGuest, {
+    const nftGuest = applyLocalProfileEdit(editedGuest, 'reza_hokm', 'nft_rostam');
+    assert.equal(nftGuest.avatarCode, 'nft_rostam');
+
+    const serverSynced = applyServerProfileUpdate(nftGuest, {
       userId: 'usr_abc123def456',
       username: 'Sohrab_Pro',
       displayName: 'Sohrab_Pro',
       email: 'sohrab@example.com',
       emailVerified: true,
-      avatarCode: 'jade',
+      avatarCode: 'nft_simurgh',
       avatarUrl: null,
       authProvider: 'password',
       accountStatus: 'active',
@@ -129,7 +133,7 @@ describe('UX Redesign — Pure Profile & Shop Logic + Real Server Profile Endpoi
     });
     assert.equal(serverSynced.id, 'usr_abc123def456');
     assert.equal(serverSynced.username, 'Sohrab_Pro');
-    assert.equal(serverSynced.avatarCode, 'jade');
+    assert.equal(serverSynced.avatarCode, 'nft_simurgh');
   });
 
   it('3. Shop filtering & availability never fake purchases or hide insufficient balance', () => {

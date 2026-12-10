@@ -14,6 +14,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { ProfileAvatar } from './TopBar';
+import { ChatMessagesSkeleton } from './ChatSkeletons';
 import { toPersianDigits } from '../theme/tokens';
 import { UserProfile } from '../types/platform';
 import {
@@ -894,10 +895,7 @@ export const PrivateChatPanel: React.FC<PrivateChatPanelProps> = ({
         )}
 
         {loading ? (
-          <div className="py-16 flex items-center justify-center gap-2 theme-muted text-xs font-bold">
-            <Loader2 className="w-4 h-4 animate-spin theme-accent-teal" />
-            <span>در حال دریافت پیام‌ها...</span>
-          </div>
+          <ChatMessagesSkeleton />
         ) : messages.length === 0 ? (
           <div
             className="py-16 text-center space-y-1.5"

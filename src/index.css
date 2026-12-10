@@ -83,12 +83,15 @@
     -webkit-tap-highlight-color: transparent;
     background-color: var(--eyvan-bg);
     color: var(--eyvan-text);
+    overscroll-behavior: none;
+    touch-action: manipulation;
   }
 
   body {
     background-color: var(--eyvan-bg);
     color: var(--eyvan-text);
     overflow-x: hidden;
+    overscroll-behavior: none;
   }
 
   img {
@@ -580,6 +583,81 @@
 
 .hokm-light-sweep {
   animation: hokmLightSweep 18s ease-in-out infinite;
+}
+
+/* ============================================================================
+   SEAMLESS INFINITE-LOOP ANIMATED IRANIAN BANNERS (0% === 100%, ZERO JUMP)
+   ============================================================================ */
+@keyframes eyvanLoopX {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes eyvanBannerBreath {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.eyvan-loop-x-slow {
+  animation: eyvanLoopX 16s linear infinite;
+  will-change: transform;
+}
+
+.eyvan-loop-x-mid {
+  animation: eyvanLoopX 8.5s linear infinite;
+  will-change: transform;
+}
+
+.eyvan-loop-x-fast {
+  animation: eyvanLoopX 4.6s linear infinite;
+  will-change: transform;
+}
+
+.eyvan-banner-breath {
+  animation: eyvanBannerBreath 9s ease-in-out infinite;
+}
+
+/* ============================================================================
+   CHAT SHIMMER SKELETON LOADERS (Telegram / WhatsApp style)
+   ============================================================================ */
+@keyframes eyvanSkeletonSlide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.eyvan-skeleton-shimmer {
+  background-size: 220% 100%;
+  animation: eyvanSkeletonSlide 1.55s ease-in-out infinite;
+}
+
+[data-theme="dark"] .eyvan-skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.1) 0%,
+    rgba(148, 163, 184, 0.24) 48%,
+    rgba(148, 163, 184, 0.1) 100%
+  );
+}
+
+[data-theme="light"] .eyvan-skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(15, 23, 42, 0.06) 0%,
+    rgba(15, 23, 42, 0.14) 48%,
+    rgba(15, 23, 42, 0.06) 100%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

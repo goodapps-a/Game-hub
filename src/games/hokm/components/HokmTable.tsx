@@ -19,6 +19,8 @@ import {
   InGameReactionPayload,
   SeatReactionBubble,
 } from './InGameReactionMenu';
+import { InGameItemsMenu } from './InGameItemsMenu';
+import type { EquippedSlotsMap } from '../../../platform/items/itemTypes';
 import {
   BotProfileModal,
   BotShowcaseProfile,
@@ -40,7 +42,14 @@ import {
   getProfileBadgeVisual,
   getTableSkinVisual,
 } from '../../../platform/items';
+import {
+  ActiveTrumpCutBurst,
+  detectActiveTrumpCutPlay,
+} from '../engine/trumpCutDetection';
 import type { SeatPublicAppearance } from '../online/protocol';
+
+export { detectActiveTrumpCutPlay };
+export type { ActiveTrumpCutBurst };
 
 export interface FlyingDealCard {
   id: string;
@@ -66,6 +75,31 @@ export interface OnlineTableHudInfo {
   waitingHakemName?: string | null;
 }
 
+export interface HokmTutorialTableConfig {
+  /** Allowed trump suit during CHOOSING_TRUMP (dims others and fires nudge on wrong tap) */
+  readonly allowedTrumpSuit?: Suit | null;
+  readonly onWrongTrumpAttempt?: (suit: Suit) => void;
+  /** Exact card ID highlighted & unlocked for the player's current tutorial step */
+  readonly highlightCardId?: string | null;
+  /** Fires when the player taps a non-target card during their tutorial turn */
+  readonly onWrongCardAttempt?: (cardId: string) => void;
+  /** Fires when the player begins/ends dragging the target card (hides finger cue smoothly) */
+  readonly onCardDragActiveChange?: (active: boolean) => void;
+  /** Anchored comment bubble rendered directly below North (Coach Parvin) with 0px layout shift */
+  readonly northCoachSlot?: React.ReactNode;
+  /** Hide optional items/reaction side menus during tutorial to keep focus clean */
+  readonly hideInGameMenus?: boolean;
+  /** Hide default HandResultModal so tutorial can render its own victory celebration */
+  readonly hideDefaultMatchModal?: boolean;
+  /** Custom exit confirmation copy for tutorial */
+  readonly exitModalCopy?: {
+    readonly title: string;
+    readonly body: string;
+    readonly confirmLabel: string;
+    readonly continueLabel: string;
+  };
+}
+
 interface HokmTableProps {
   state: HokmState;
   visibleHandCounts: Record<Seat, number>;
@@ -77,12 +111,16 @@ interface HokmTableProps {
   showGameStartBanner: boolean;
   trickCollectPhase: TrickCollectPhase;
   collectingWinnerTeam: TeamId | null;
+  collectingWinnerSeat?: Seat | null;
   playerName: string;
   playerAvatarSrc?: string;
   tableSkinId?: string;
   deckId?: string;
   cardBackId?: string;
   gameEffectId?: string;
+  ownedItemIds?: readonly string[];
+  equippedSlots?: EquippedSlotsMap;
+  onEquipItemById?: (itemId: string) => void;
   seatAppearances?: Partial<Record<Seat, SeatPublicAppearance>>;
   reducedMotion: boolean;
   canHumanPlay: boolean;
@@ -91,6 +129,7 @@ interface HokmTableProps {
   deckCount?: number;
   onlineHud?: OnlineTableHudInfo;
   canStartRematch?: boolean;
+  tutorialConfig?: HokmTutorialTableConfig;
   onInspectPlayer?: (userId: string) => void;
   onInspectSelf?: () => void;
   onPlayCard: (cardId: string) => void;
@@ -740,12 +779,15 @@ interface DraggableHandCardProps {
   deckId?: string;
   isLegal: boolean;
   isSelected: boolean;
+  isTutorialTarget?: boolean;
   canHumanPlay: boolean;
   handGathered: boolean;
   reducedMotion: boolean;
   dropRingRef: React.RefObject<HTMLDivElement | null>;
   onSelectCard: (cardId: string | null) => void;
   onPlayCard: (cardId: string) => void;
+  onBlockedCardTap?: (cardId: string) => void;
+  onDragActiveChange?: (active: boolean) => void;
 }
 
 const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
@@ -759,12 +801,15 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
     deckId,
     isLegal,
     isSelected,
+    isTutorialTarget = false,
     canHumanPlay,
     handGathered,
     reducedMotion,
     dropRingRef,
     onSelectCard,
     onPlayCard,
+    onBlockedCardTap,
+    onDragActiveChange,
   }) => {
     const canPlayNow = canHumanPlay && isLegal && !handGathered;
     const isCardActive = !canHumanPlay || isLegal;
@@ -812,12 +857,14 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
       dropOver: false,
     });
 
-    // Tap-to-Select elevates the card cleanly IN ITS OWN FAN SLOT (never jumping in front of neighbors!)
+    // Tap-to-Select or Tutorial Target elevates the card cleanly IN ITS OWN FAN SLOT (never jumping in front of neighbors!)
     const restTransform = selectedActive
       ? `translate3d(0px, ${fanArcY - 20}px, 0px) rotate(${fanRotateDeg}deg) scale(1.03)`
-      : `translate3d(0px, ${fanArcY}px, 0px) rotate(${fanRotateDeg}deg) scale(${
-          handGathered ? 0.94 : 1
-        })`;
+      : isTutorialTarget && canPlayNow
+        ? `translate3d(0px, ${fanArcY - 18}px, 0px) rotate(${fanRotateDeg}deg) scale(1.04)`
+        : `translate3d(0px, ${fanArcY}px, 0px) rotate(${fanRotateDeg}deg) scale(${
+            handGathered ? 0.94 : 1
+          })`;
 
     // Keep resting fan transform synced smoothly when NOT actively dragging
     useEffect(() => {
@@ -861,8 +908,14 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      // On player's turn, illegal cards are strictly locked and non-draggable!
-      if (!isDraggableNow) return;
+      // On player's turn, illegal/non-target cards are strictly locked; in tutorial mode fire a gentle nudge!
+      if (!isDraggableNow) {
+        if (canHumanPlay && !handGathered && onBlockedCardTap) {
+          e.stopPropagation();
+          onBlockedCardTap(card.id);
+        }
+        return;
+      }
 
       e.stopPropagation();
       const el = innerRef.current;
@@ -923,6 +976,9 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
         ds.didDrag = true;
         ds.anchorDx = dx;
         ds.anchorDy = dy;
+        if (canPlayNow) {
+          onDragActiveChange?.(true);
+        }
       }
 
       if (rafIdRef.current === null) {
@@ -1010,6 +1066,9 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
       ds.anchorDy = 0;
 
       syncDropRing(false, false);
+      if (wasDrag) {
+        onDragActiveChange?.(false);
+      }
 
       if (wasDrag && canHumanPlay) {
         // Uniform upward drag threshold for EVERY card regardless of fan arc position
@@ -1023,8 +1082,9 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
           return;
         }
       } else if (!wasDrag && !cancelled && canPlayNow) {
-        // Tap-to-select + 2nd-tap-to-play alongside Drag-and-Drop!
-        if (selectedActive) {
+        // In tutorial mode, tapping the already-elevated target card plays it effortlessly;
+        // otherwise keep Tap-to-Select + 2nd-Tap-to-Play alongside Drag-and-Drop!
+        if (selectedActive || isTutorialTarget) {
           onSelectCard(null);
           onPlayCard(card.id);
           return;
@@ -1102,7 +1162,9 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
           className={`touch-none select-none will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3D179] rounded-[6px] sm:rounded-[8px] ${
             selectedActive
               ? 'ring-2 ring-[#FDE68A] shadow-[0_14px_30px_rgba(243,209,121,0.52)]'
-              : ''
+              : isTutorialTarget && canPlayNow
+                ? 'ring-2 ring-[#FDE68A] shadow-[0_0_26px_rgba(243,209,121,0.78)]'
+                : ''
           } ${
             isCardActive
               ? 'cursor-grab active:cursor-grabbing'
@@ -1133,12 +1195,16 @@ export const HokmTable: React.FC<HokmTableProps> = ({
   showGameStartBanner,
   trickCollectPhase,
   collectingWinnerTeam,
+  collectingWinnerSeat = null,
   playerName,
   playerAvatarSrc,
   tableSkinId = 'tt-traditional',
   deckId = EYVAN_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
+  ownedItemIds,
+  equippedSlots,
+  onEquipItemById,
   seatAppearances,
   reducedMotion,
   canHumanPlay,
@@ -1147,6 +1213,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
   deckCount,
   onlineHud,
   canStartRematch = true,
+  tutorialConfig,
   onInspectPlayer,
   onInspectSelf,
   onPlayCard,
@@ -1358,46 +1425,42 @@ export const HokmTable: React.FC<HokmTableProps> = ({
     }
   }, [reducedMotion, state.trumpSuit]);
 
-  // Exaggerated ZERO-TEXT Trump Cut ("بریدن") visual burst detector
-  const lastCutCardIdRef = useRef<string | null>(null);
-  const [trumpCutBurst, setTrumpCutBurst] = useState<{
-    id: string;
-    suit: Suit;
-    seat: Seat;
-  } | null>(null);
+  // Synchronous ZERO-SNAP Trump Cut ("بریدن") table-shatter detector
+  // Evaluated during render so the cut card, under-card fracture, and shake all start on frame 0 in perfect sync!
+  const cutTimerRef = useRef<number | null>(null);
+  const [expiredCutCardId, setExpiredCutCardId] = useState<string | null>(null);
+
+  const detectedCut = reducedMotion
+    ? null
+    : detectActiveTrumpCutPlay(state.currentTrick, state.trumpSuit);
+
+  const trumpCutBurst: ActiveTrumpCutBurst | null =
+    detectedCut && detectedCut.id !== expiredCutCardId ? detectedCut : null;
 
   useEffect(() => {
-    if (
-      reducedMotion ||
-      !state.trumpSuit ||
-      state.currentTrick.length < 2
-    ) {
-      if (state.currentTrick.length === 0) {
-        lastCutCardIdRef.current = null;
+    if (cutTimerRef.current !== null) {
+      window.clearTimeout(cutTimerRef.current);
+      cutTimerRef.current = null;
+    }
+    if (!detectedCut) {
+      if (expiredCutCardId !== null) {
+        setExpiredCutCardId(null);
       }
       return;
     }
-    const leadSuit = state.currentTrick[0].card.suit;
-    const latestPlay = state.currentTrick[state.currentTrick.length - 1];
-    if (
-      leadSuit !== state.trumpSuit &&
-      latestPlay.card.suit === state.trumpSuit &&
-      lastCutCardIdRef.current !== latestPlay.card.id
-    ) {
-      lastCutCardIdRef.current = latestPlay.card.id;
-      setTrumpCutBurst({
-        id: latestPlay.card.id,
-        suit: state.trumpSuit,
-        seat: latestPlay.seat,
-      });
-      const tid = window.setTimeout(() => {
-        setTrumpCutBurst((cur) =>
-          cur?.id === latestPlay.card.id ? null : cur
-        );
-      }, 920);
-      return () => window.clearTimeout(tid);
-    }
-  }, [reducedMotion, state.currentTrick, state.trumpSuit]);
+    const activeId = detectedCut.id;
+    cutTimerRef.current = window.setTimeout(() => {
+      cutTimerRef.current = null;
+      setExpiredCutCardId(activeId);
+    }, 1820);
+
+    return () => {
+      if (cutTimerRef.current !== null) {
+        window.clearTimeout(cutTimerRef.current);
+        cutTimerRef.current = null;
+      }
+    };
+  }, [detectedCut?.id]);
 
   // Owner-only visual: tableSkin ALWAYS comes strictly from local player's own equipped skin
   const tableSkin = getTableSkinVisual(tableSkinId);
@@ -1468,10 +1531,12 @@ export const HokmTable: React.FC<HokmTableProps> = ({
     const updateSize = () => {
       const el = handContainerRef.current;
       const measured = el ? el.clientWidth : window.innerWidth;
-      setHandLayout({
-        width: measured,
-        isDesktop: window.innerWidth >= 640,
-      });
+      const nextDesktop = window.innerWidth >= 640;
+      setHandLayout((prev) =>
+        Math.abs(prev.width - measured) < 2 && prev.isDesktop === nextDesktop
+          ? prev
+          : { width: measured, isDesktop: nextDesktop }
+      );
     };
 
     updateSize();
@@ -1496,10 +1561,14 @@ export const HokmTable: React.FC<HokmTableProps> = ({
   const effectiveVisibleCounts: Record<Seat, number> = isHandResetThrowing
     ? { south: 0, east: 0, north: 0, west: 0 }
     : visibleHandCounts;
+  const rawLegalIds = canHumanPlay
+    ? getLegalCards(state.hands.south, state.currentTrick).map((c) => c.id)
+    : [];
+  const tutorialAllowedCardId = tutorialConfig?.highlightCardId ?? null;
   const legalIds = new Set(
-    canHumanPlay
-      ? getLegalCards(state.hands.south, state.currentTrick).map((c) => c.id)
-      : []
+    tutorialAllowedCardId
+      ? rawLegalIds.filter((id) => id === tutorialAllowedCardId)
+      : rawLegalIds
   );
 
   const effectiveDeckCount = deckCount ?? state.deck.length;
@@ -1538,13 +1607,29 @@ export const HokmTable: React.FC<HokmTableProps> = ({
     },
   };
 
-  // Team-based collection slide target:
-  // myTeam -> always South (bottom player); opponentTeam -> always East (right player)
-  const slideDestination = collectingWinnerTeam
-    ? collectingWinnerTeam === 'myTeam'
-      ? SEAT_FLY_OFFSETS.south
-      : SEAT_FLY_OFFSETS.east
+  // Exact per-seat trick collection slide target:
+  // cards ALWAYS sweep directly toward whichever player won the trick (south, north, east, or west)
+  const resolvedCollectSeat: Seat | null =
+    collectingWinnerSeat ??
+    state.lastCompletedTrick?.winnerSeat ??
+    (collectingWinnerTeam === 'myTeam'
+      ? 'south'
+      : collectingWinnerTeam === 'opponentTeam'
+        ? 'east'
+        : null);
+  const slideDestination = resolvedCollectSeat
+    ? SEAT_FLY_OFFSETS[resolvedCollectSeat]
     : { x: 0, y: 0, rotate: 0 };
+  const slideRotateDeg =
+    resolvedCollectSeat === 'north'
+      ? 14
+      : resolvedCollectSeat === 'south'
+        ? -14
+        : resolvedCollectSeat === 'east'
+          ? 18
+          : resolvedCollectSeat === 'west'
+            ? -18
+            : 0;
 
   // Zero-Overflow Curved Fan Geometry:
   // Computes exact rotated upper-corner bounding extent for transformOrigin(50%, 72%)
@@ -1605,17 +1690,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
   void showGameStartBanner;
 
   return (
-    <motion.div
-      animate={
-        trumpCutBurst && !reducedMotion
-          ? {
-              x: [0, -11, 10, -8, 6, -4, 2, 0],
-              y: [0, 8, -7, 5, -4, 2, -1, 0],
-              rotate: [0, -0.65, 0.55, -0.4, 0.25, -0.12, 0],
-            }
-          : { x: 0, y: 0, rotate: 0 }
-      }
-      transition={{ duration: 0.46, ease: 'easeOut' }}
+    <div
       onClick={(e) => {
         if (
           selectedCardId &&
@@ -1624,7 +1699,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
           setSelectedCardId(null);
         }
       }}
-      className="min-h-[100dvh] w-full flex flex-col hokm-traditional-arena text-[#F6F3EC] relative overflow-clip select-none transform-gpu"
+      className="h-[100svh] min-h-[100svh] w-full flex flex-col hokm-traditional-arena text-[#F6F3EC] relative overflow-hidden select-none"
       data-testid="hokm-table"
       data-table-skin={tableSkinId}
       data-deck-id={southBackVisual.deckId || southDeckId}
@@ -1632,40 +1707,66 @@ export const HokmTable: React.FC<HokmTableProps> = ({
       data-phase={state.phase}
       data-turn={state.currentTurn}
     >
-      {/* LUXURY HOKM TABLE BACKDROP (Active Skin from Shop or Default Emerald Baize) */}
-      <div
-        className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
-        aria-hidden="true"
+      {/* Inner Table Stage — ONLY this stage shakes on trump cut impact (0.21s), keeping fixed menus & HUD rock-steady! */}
+      <motion.div
+        animate={
+          trumpCutBurst && !reducedMotion
+            ? {
+                x: [0, 0, -7, 6.5, -4.5, 3, -1.5, 0],
+                y: [0, 0, 8, -5.5, 3.8, -2.2, 1, 0],
+              }
+            : { x: 0, y: 0 }
+        }
+        transition={
+          trumpCutBurst && !reducedMotion
+            ? {
+                duration: 0.56,
+                times: [0, 0.36, 0.44, 0.54, 0.66, 0.78, 0.9, 1],
+                ease: 'easeOut',
+              }
+            : { duration: 0.08, ease: 'linear' }
+        }
+        style={{ willChange: trumpCutBurst ? 'transform' : 'auto' }}
+        className="h-[100svh] min-h-[100svh] w-full flex flex-col relative"
       >
-        <img
-          src={tableSkin.imageSrc}
-          alt=""
-          decoding="sync"
-          loading="eager"
-          className="w-full h-full object-cover object-center scale-[1.06] brightness-[0.96] contrast-[1.04]"
-        />
+        {/* LUXURY HOKM TABLE BACKDROP (Active Skin from Shop or Default Emerald Baize) */}
         <div
-          className="absolute inset-0"
-          style={{
-            background: tableSkin.vignette,
-          }}
-        />
-      </div>
+          className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
+          aria-hidden="true"
+        >
+          <img
+            src={tableSkin.imageSrc}
+            alt=""
+            decoding="sync"
+            loading="eager"
+            className="w-full h-full object-cover object-center scale-[1.04] brightness-[0.96] contrast-[1.04]"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background: tableSkin.vignette,
+            }}
+          />
+        </div>
 
-      {/* Brief Dramatic Full-Screen Dark Shock Vignette on Heavy Trump Cut (ZERO TEXT) */}
+      {/* Epic Dramatic Full-Screen Spotlight & Molten Rim Vignette on Heavy Trump Cut */}
       <AnimatePresence>
         {trumpCutBurst && !reducedMotion && (
           <motion.div
             key={`cut-vignette-${trumpCutBurst.id}`}
             initial={{ opacity: 0 }}
-            animate={{ opacity: [0, 0.78, 0] }}
+            animate={{ opacity: [0, 0.22, 0.9, 0.74, 0.38, 0] }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.66, ease: 'easeOut' }}
+            transition={{
+              duration: 1.62,
+              times: [0, 0.08, 0.16, 0.52, 0.78, 1],
+              ease: 'easeOut',
+            }}
             aria-hidden="true"
             className="fixed inset-0 z-[34] pointer-events-none"
             style={{
               background:
-                'radial-gradient(circle at center, transparent 34%, rgba(0,0,0,0.68) 80%, rgba(120,53,15,0.42) 100%)',
+                'radial-gradient(circle at center, rgba(245,158,11,0.12) 0%, transparent 32%, rgba(4,10,8,0.74) 76%, rgba(124,45,18,0.52) 100%)',
             }}
           />
         )}
@@ -1673,7 +1774,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
 
       {/* Clean Top HUD Header: Enlarged Royal Persian Scoreboard Centered */}
       <header
-        className="relative z-30 flex items-center justify-center px-3 sm:px-6 py-2 sm:py-2.5 backdrop-blur-md bg-[#061814]/82 border-b border-[#D4AE58]/35 text-[#FAF6EE]"
+        className="relative z-30 flex items-center justify-center px-3 sm:px-6 py-2 sm:py-2.5 bg-[#061814]/94 border-b border-[#D4AE58]/35 text-[#FAF6EE]"
         data-testid="hokm-header"
       >
         <RoyalScoreboard
@@ -1849,7 +1950,9 @@ export const HokmTable: React.FC<HokmTableProps> = ({
 
         {/* TOP SEAT: North (Partner — Fixed height so avatar NEVER jumps during dealing!) */}
         <section
-          className="relative z-10 flex flex-col items-center justify-start pt-3 sm:pt-4 h-[98px] sm:h-[112px] shrink-0"
+          className={`relative ${
+            tutorialConfig?.northCoachSlot ? 'z-[55]' : 'z-10'
+          } flex flex-col items-center justify-start pt-3 sm:pt-4 h-[98px] sm:h-[112px] shrink-0`}
           aria-label={resolvedSeats.north.name}
         >
           <div className="pointer-events-none absolute -top-[82px] sm:-top-[108px] left-1/2 -translate-x-1/2 z-0">
@@ -1894,6 +1997,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
               hakemKey={`${state.handNumber}`}
               reducedMotion={reducedMotion}
             />
+            {tutorialConfig?.northCoachSlot}
           </div>
         </section>
 
@@ -2096,10 +2200,10 @@ export const HokmTable: React.FC<HokmTableProps> = ({
               animate={
                 trickCollectPhase === 'sliding'
                   ? {
-                      x: slideDestination.x * 1.45,
-                      y: slideDestination.y * 1.45,
+                      x: slideDestination.x * 1.48,
+                      y: slideDestination.y * 1.48,
                       scale: 0.74,
-                      rotate: collectingWinnerTeam === 'myTeam' ? -18 : 18,
+                      rotate: slideRotateDeg,
                     }
                   : { x: 0, y: 0, scale: 1, rotate: 0 }
               }
@@ -2111,6 +2215,181 @@ export const HokmTable: React.FC<HokmTableProps> = ({
               className="absolute inset-0 flex items-center justify-center pointer-events-none"
               data-testid="trick-center-area"
             >
+              {/* UNDER-CARD TABLE SURFACE FRACTURE & SHOCKWAVE (Strictly z-[3] UNDER all played cards at z-[16+]!) */}
+              {trumpCutBurst && !reducedMotion && (
+                <div
+                  key={`cut-vfx-${trumpCutBurst.id}`}
+                  data-testid="trump-cut-vfx"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center overflow-visible"
+                >
+                  <div
+                    className="relative flex items-center justify-center"
+                    style={{
+                      transform: `translate(${TRICK_SLOT_OFFSETS[trumpCutBurst.seat].x}px, ${TRICK_SLOT_OFFSETS[trumpCutBurst.seat].y}px)`,
+                    }}
+                  >
+                    {/* 1. Deep recessed shadow indentation directly beneath card impact (lands at 0.21s) */}
+                    <motion.div
+                      initial={{ scale: 0.3, opacity: 0 }}
+                      animate={{ scale: [0.3, 1.48, 1.72], opacity: [0, 0.88, 0.72, 0] }}
+                      transition={{
+                        delay: 0.21,
+                        duration: 1.55,
+                        times: [0, 0.12, 0.65, 1],
+                        ease: 'easeOut',
+                      }}
+                      className="absolute w-36 h-36 rounded-full bg-[radial-gradient(circle,rgba(3,5,4,0.88)_0%,rgba(12,18,15,0.52)_42%,transparent_74%)] will-change-transform"
+                    />
+
+                    {/* 2. Physical felt dust & baize pressure shockwave spreading beneath the cards */}
+                    <motion.div
+                      initial={{ scale: 0.35, opacity: 0 }}
+                      animate={{ scale: [0.35, 2.75], opacity: [0, 0.84, 0] }}
+                      transition={{
+                        delay: 0.21,
+                        duration: 0.58,
+                        times: [0, 0.18, 1],
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      className="absolute w-36 h-36 rounded-full border-[2.5px] border-[#E6C167]/75 shadow-[0_0_24px_rgba(212,174,88,0.45)] will-change-transform"
+                    />
+                    <motion.div
+                      initial={{ scale: 0.4, opacity: 0 }}
+                      animate={{ scale: [0.4, 3.4], opacity: [0, 0.48, 0] }}
+                      transition={{
+                        delay: 0.26,
+                        duration: 0.82,
+                        times: [0, 0.2, 1],
+                        ease: 'easeOut',
+                      }}
+                      className="absolute w-36 h-36 rounded-full border border-[#F5E6C4]/45 will-change-transform"
+                    />
+
+                    {/* 3. GPU-Composited Multi-Layer Table Surface Cracks (Single Smooth Transform — Zero Mobile Frame Drops!) */}
+                    <motion.svg
+                      viewBox="-230 -230 460 460"
+                      initial={{ opacity: 0, scale: 0.34 }}
+                      animate={{
+                        opacity: [0, 1, 1, 0.88, 0],
+                        scale: [0.34, 1.03, 1, 1, 1],
+                      }}
+                      transition={{
+                        delay: 0.21,
+                        duration: 1.56,
+                        times: [0, 0.11, 0.22, 0.8, 1],
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      style={{ willChange: 'transform, opacity' }}
+                      className="absolute w-[390px] h-[390px] sm:w-[490px] sm:h-[490px] overflow-visible"
+                      fill="none"
+                    >
+                      {/* Layer A: Torn felt edge light bevel */}
+                      <g
+                        stroke="rgba(226, 208, 165, 0.3)"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        transform="translate(1.8, 1.8)"
+                      >
+                        <path d="M0 0 L-26 -42 L-70 -66 L-126 -116 L-188 -148" strokeWidth="5.5" />
+                        <path d="M0 0 L42 -28 L92 -46 L146 -94 L204 -120" strokeWidth="5.2" />
+                        <path d="M0 0 L34 44 L82 70 L128 130 L178 172" strokeWidth="5.5" />
+                        <path d="M0 0 L-44 26 L-98 52 L-152 104 L-202 134" strokeWidth="5.2" />
+                        <path d="M0 0 L-12 58 L-22 124 L-10 192" strokeWidth="4.2" />
+                        <path d="M0 0 L14 -60 L6 -128 L26 -194" strokeWidth="4.2" />
+                      </g>
+
+                      {/* Layer B: Exposed split walnut/mahogany tabletop timber under torn felt */}
+                      <g stroke="#3B2314" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M0 0 L-26 -42 L-70 -66 L-126 -116 L-188 -148" strokeWidth="8.5" />
+                        <path d="M0 0 L42 -28 L92 -46 L146 -94 L204 -120" strokeWidth="8" />
+                        <path d="M0 0 L34 44 L82 70 L128 130 L178 172" strokeWidth="8.5" />
+                        <path d="M0 0 L-44 26 L-98 52 L-152 104 L-202 134" strokeWidth="8" />
+                        <path d="M0 0 L-12 58 L-22 124 L-10 192" strokeWidth="6.2" />
+                        <path d="M0 0 L14 -60 L6 -128 L26 -194" strokeWidth="6.2" />
+                      </g>
+
+                      {/* Layer C: Deep dark fissure core & shattered splinter web */}
+                      <g stroke="#060807" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M0 0 L-26 -42 L-70 -66 L-126 -116 L-188 -148" strokeWidth="5.2" />
+                        <path d="M0 0 L42 -28 L92 -46 L146 -94 L204 -120" strokeWidth="4.8" />
+                        <path d="M0 0 L34 44 L82 70 L128 130 L178 172" strokeWidth="5.2" />
+                        <path d="M0 0 L-44 26 L-98 52 L-152 104 L-202 134" strokeWidth="4.8" />
+                        <path d="M0 0 L-12 58 L-22 124 L-10 192" strokeWidth="3.8" />
+                        <path d="M0 0 L14 -60 L6 -128 L26 -194" strokeWidth="3.8" />
+                        <path d="M-70 -66 L-56 -126 L-86 -184" strokeWidth="3.1" />
+                        <path d="M-126 -116 L-180 -92 L-214 -102" strokeWidth="2.5" />
+                        <path d="M92 -46 L140 -20 L196 -6" strokeWidth="3.1" />
+                        <path d="M146 -94 L168 -148 L196 -178" strokeWidth="2.4" />
+                        <path d="M82 70 L50 128 L60 188" strokeWidth="3.0" />
+                        <path d="M128 130 L182 108 L214 118" strokeWidth="2.4" />
+                        <path d="M-98 52 L-146 18 L-198 24" strokeWidth="3.0" />
+                        <path d="M-152 104 L-126 164 L-146 198" strokeWidth="2.4" />
+                        <path d="M-26 -42 L14 -60 L42 -28 L34 44 L-12 58 L-44 26 Z" strokeWidth="3.2" />
+                        <path d="M-70 -66 L6 -128 M92 -46 L82 70 M-98 52 L-22 124" strokeWidth="2.1" />
+                      </g>
+
+                      {/* Layer D: Restrained antique-gold energy seam flashing inside the deep fissures */}
+                      <motion.g
+                        stroke="#E6C167"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: [0, 0.9, 0.35, 0] }}
+                        transition={{
+                          delay: 0.22,
+                          duration: 0.8,
+                          times: [0, 0.16, 0.55, 1],
+                        }}
+                      >
+                        <path d="M0 0 L-26 -42 L-70 -66 L-126 -116" />
+                        <path d="M0 0 L42 -28 L92 -46 L146 -94" />
+                        <path d="M0 0 L34 44 L82 70 L128 130" />
+                        <path d="M0 0 L-44 26 L-98 52 L-152 104" />
+                      </motion.g>
+                    </motion.svg>
+
+                    {/* 4. Physical Walnut Wood Splinters & Gold Dust Ejecting Outward from Beneath the Card */}
+                    {Array.from({ length: 10 }).map((_, sIdx) => {
+                      const deg = sIdx * 36 + (sIdx % 2 === 0 ? 7 : -9);
+                      const rad = (deg * Math.PI) / 180;
+                      const startR = 30;
+                      const dist = 112 + (sIdx % 3) * 36;
+                      const sx = Math.cos(rad) * startR;
+                      const sy = Math.sin(rad) * startR;
+                      const tx = Math.cos(rad) * dist;
+                      const ty = Math.sin(rad) * dist + 16;
+                      const isWood = sIdx % 3 !== 0;
+                      return (
+                        <motion.span
+                          key={`splinter-${sIdx}`}
+                          initial={{ x: sx, y: sy, scale: 0.4, rotate: deg, opacity: 0 }}
+                          animate={{
+                            x: [sx, tx],
+                            y: [sy, ty - 14, ty],
+                            scale: [0.5, 1.15, 0.4],
+                            rotate: [deg, deg + (sIdx % 2 === 0 ? 140 : -130)],
+                            opacity: [0, 0.95, 0.72, 0],
+                          }}
+                          transition={{
+                            delay: 0.21 + (sIdx % 3) * 0.014,
+                            duration: 0.62 + (sIdx % 3) * 0.08,
+                            ease: [0.16, 1, 0.3, 1],
+                          }}
+                          className={
+                            isWood
+                              ? 'absolute w-4 h-1 rounded-[1px] bg-gradient-to-r from-[#28160C] via-[#6B3F22] to-[#C89B3C] shadow-[0_2px_6px_rgba(0,0,0,0.8)] will-change-transform'
+                              : 'absolute w-2 h-2 rounded-full bg-[#F3D179]/90 shadow-[0_0_8px_rgba(243,209,121,0.75)] will-change-transform'
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* PLAYED TRICK CARDS (Strictly z-[16+] ABOVE the cracked table surface!) */}
               {state.currentTrick.map((play, idx) => {
                 const origin = SEAT_FLY_OFFSETS[play.seat];
                 const slot = TRICK_SLOT_OFFSETS[play.seat];
@@ -2121,6 +2400,16 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   trickCollectPhase === 'sliding';
                 const shouldFlip3D = !reducedMotion && play.seat !== 'south';
                 const isActiveCutCard = trumpCutBurst?.id === play.card.id;
+                const isRattledSibling =
+                  Boolean(trumpCutBurst) && !isActiveCutCard && !isStacking && !reducedMotion;
+                const rattleDx = isRattledSibling
+                  ? (slot.x === 0 ? (idx % 2 === 0 ? 4 : -4) : Math.sign(slot.x) * 6)
+                  : 0;
+                const rattleDy = isRattledSibling
+                  ? (slot.y === 0 ? -4 : Math.sign(slot.y) * 6)
+                  : 0;
+                const startX = play.seat === 'south' ? 0 : origin.x * 0.82;
+                const startY = play.seat === 'south' ? 124 : origin.y * 0.82;
 
                 return (
                   <motion.div
@@ -2128,19 +2417,12 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                     initial={
                       reducedMotion
                         ? { x: slot.x, y: slot.y, rotate: slot.rotate }
-                        : play.seat === 'south'
-                          ? {
-                              x: 0,
-                              y: 124,
-                              scale: 0.96,
-                              rotate: origin.playSpin,
-                            }
-                          : {
-                              x: origin.x * 0.82,
-                              y: origin.y * 0.82,
-                              scale: 0.88,
-                              rotate: origin.playSpin,
-                            }
+                        : {
+                            x: startX,
+                            y: startY,
+                            scale: play.seat === 'south' ? 0.96 : 0.88,
+                            rotate: origin.playSpin,
+                          }
                     }
                     animate={
                       isStacking
@@ -2152,23 +2434,49 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                           }
                         : isActiveCutCard && !reducedMotion
                           ? {
-                              x: slot.x,
-                              y: [slot.y - 38, slot.y + 8, slot.y - 2, slot.y],
-                              rotate: [slot.rotate - 16, slot.rotate + 9, slot.rotate - 3, slot.rotate],
-                              scale: [1.72, 0.88, 1.08, 1],
+                              x: [startX, slot.x, slot.x, slot.x],
+                              y: [startY, slot.y - 46, slot.y + 4, slot.y],
+                              rotate: [
+                                origin.playSpin,
+                                slot.rotate - 8,
+                                slot.rotate + 2.5,
+                                slot.rotate,
+                              ],
+                              scale: [0.96, 1.32, 0.95, 1],
+                            }
+                          : isRattledSibling
+                            ? {
+                                x: [slot.x, slot.x, slot.x + rattleDx, slot.x - rattleDx * 0.3, slot.x],
+                                y: [slot.y, slot.y, slot.y + rattleDy, slot.y - rattleDy * 0.3, slot.y],
+                                rotate: [slot.rotate, slot.rotate, slot.rotate + (idx % 2 === 0 ? 3 : -3), slot.rotate],
+                                scale: 1,
+                              }
+                            : {
+                                x: slot.x,
+                                y: slot.y,
+                                rotate: slot.rotate,
+                                scale: 1,
+                              }
+                    }
+                    transition={
+                      isActiveCutCard && !reducedMotion
+                        ? {
+                            duration: 0.36,
+                            times: [0, 0.38, 0.58, 1],
+                            ease: ['easeOut', 'easeIn', 'easeOut'],
+                          }
+                        : isRattledSibling
+                          ? {
+                              duration: 0.44,
+                              times: [0, 0.47, 0.62, 0.82, 1],
+                              ease: 'easeOut',
                             }
                           : {
-                              x: slot.x,
-                              y: slot.y,
-                              rotate: slot.rotate,
-                              scale: 1,
+                              duration: reducedMotion ? 0.05 : 0.28,
+                              ease: [0.16, 1, 0.3, 1],
                             }
                     }
-                    transition={{
-                      duration: reducedMotion ? 0.05 : isActiveCutCard ? 0.46 : 0.3,
-                      ease: [0.16, 1, 0.3, 1],
-                    }}
-                    style={{ zIndex: idx + 5, perspective: 960 }}
+                    style={{ zIndex: 16 + idx, perspective: 960 }}
                     className="absolute"
                   >
                     {shouldFlip3D ? (
@@ -2176,7 +2484,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                         initial={{ rotateY: 180 }}
                         animate={{ rotateY: 0 }}
                         transition={{
-                          duration: 0.34,
+                          duration: 0.32,
                           ease: [0.18, 1, 0.3, 1],
                         }}
                         style={{ transformStyle: 'preserve-3d' }}
@@ -2225,118 +2533,11 @@ export const HokmTable: React.FC<HokmTableProps> = ({
               })}
             </motion.div>
 
-            {/* HEAVY TABLE-SHATTERING CRACK & DEBRIS VFX ON TRUMP CUT ("بریدن") — ZERO TEXT */}
-            {trumpCutBurst && !reducedMotion && (
-              <div
-                key={`cut-vfx-${trumpCutBurst.id}`}
-                data-testid="trump-cut-vfx"
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-[36] flex items-center justify-center overflow-visible"
-              >
-                <div
-                  className="relative flex items-center justify-center"
-                  style={{
-                    transform: `translate(${TRICK_SLOT_OFFSETS[trumpCutBurst.seat].x}px, ${TRICK_SLOT_OFFSETS[trumpCutBurst.seat].y}px)`,
-                  }}
-                >
-                  {/* Dark impact crater & heavy dust shockwave */}
-                  <motion.div
-                    initial={{ scale: 0.25, opacity: 0.95 }}
-                    animate={{ scale: 2.8, opacity: 0 }}
-                    transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute w-36 h-36 rounded-full bg-[radial-gradient(circle,rgba(10,8,6,0.88)_0%,rgba(120,53,15,0.48)_45%,transparent_75%)]"
-                  />
-
-                  {/* Shattering Table Fissures SVG (deep abyssal wood cracks + amber impact seams) */}
-                  <motion.svg
-                    viewBox="-170 -170 340 340"
-                    initial={{ scale: 0.38, opacity: 0 }}
-                    animate={{ scale: [0.38, 1.06, 1.1], opacity: [0, 1, 0.95, 0] }}
-                    transition={{ duration: 0.9, times: [0, 0.14, 0.62, 1], ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute w-[310px] h-[310px] sm:w-[400px] sm:h-[400px] overflow-visible"
-                    fill="none"
-                  >
-                    <defs>
-                      <filter id="crackGlow" x="-30%" y="-30%" width="160%" height="160%">
-                        <feGaussianBlur stdDeviation="2.4" result="blur" />
-                        <feMerge>
-                          <feMergeNode in="blur" />
-                          <feMergeNode in="SourceGraphic" />
-                        </feMerge>
-                      </filter>
-                    </defs>
-                    {/* Main deep dark shattered fissures radiating across the table */}
-                    <g stroke="#060807" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M0 0 L-22 -36 L-58 -52 L-108 -96 L-152 -118" strokeWidth="6.5" />
-                      <path d="M-58 -52 L-46 -98 L-66 -144" strokeWidth="4" />
-                      <path d="M0 0 L34 -24 L76 -38 L122 -78 L158 -92" strokeWidth="6" />
-                      <path d="M76 -38 L112 -18 L154 -8" strokeWidth="3.8" />
-                      <path d="M0 0 L28 36 L68 58 L104 108 L142 138" strokeWidth="6.5" />
-                      <path d="M68 58 L42 102 L48 148" strokeWidth="3.6" />
-                      <path d="M0 0 L-36 22 L-82 44 L-126 84 L-160 104" strokeWidth="6" />
-                      <path d="M-82 44 L-116 14 L-152 18" strokeWidth="3.8" />
-                      <path d="M0 0 L-8 46 L-16 96 L-8 146" strokeWidth="4.5" />
-                      <path d="M0 0 L10 -48 L4 -102 L18 -148" strokeWidth="4.5" />
-                      {/* Fractured concentric inner polygon breaks */}
-                      <path d="M-22 -36 L10 -48 L34 -24 L28 36 L-8 46 L-36 22 Z" strokeWidth="3.2" />
-                      <path d="M-58 -52 L4 -102 M76 -38 L68 58 M-82 44 L-16 96" strokeWidth="2.4" />
-                    </g>
-                    {/* Glowing molten amber crack edges inside the fractured seams */}
-                    <g
-                      stroke="#F59E0B"
-                      strokeOpacity="0.82"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      filter="url(#crackGlow)"
-                    >
-                      <path d="M0 0 L-22 -36 L-58 -52 L-108 -96" strokeWidth="2.1" />
-                      <path d="M0 0 L34 -24 L76 -38 L122 -78" strokeWidth="1.9" />
-                      <path d="M0 0 L28 36 L68 58 L104 108" strokeWidth="2.1" />
-                      <path d="M0 0 L-36 22 L-82 44 L-126 84" strokeWidth="1.9" />
-                      <path d="M0 0 L-8 46 L-16 96 M0 0 L10 -48 L4 -102" strokeWidth="1.5" />
-                      <path d="M-22 -36 L10 -48 L34 -24 L28 36 L-8 46 L-36 22 Z" strokeWidth="1.3" />
-                    </g>
-                  </motion.svg>
-
-                  {/* Flying broken table wood/felt shards & splinters */}
-                  {Array.from({ length: 16 }).map((_, sIdx) => {
-                    const deg = sIdx * 22.5 + (sIdx % 2 === 0 ? 7 : -6);
-                    const rad = (deg * Math.PI) / 180;
-                    const dist = 85 + (sIdx % 4) * 32;
-                    const tx = Math.cos(rad) * dist;
-                    const ty = Math.sin(rad) * dist + 14;
-                    const isSplinter = sIdx % 2 === 0;
-                    return (
-                      <motion.span
-                        key={sIdx}
-                        initial={{ x: 0, y: 0, scale: 1.15, rotate: deg, opacity: 1 }}
-                        animate={{
-                          x: tx,
-                          y: ty,
-                          scale: 0.35,
-                          rotate: deg + (sIdx % 2 === 0 ? 150 : -140),
-                          opacity: 0,
-                        }}
-                        transition={{
-                          duration: 0.64 + (sIdx % 3) * 0.08,
-                          ease: [0.16, 1, 0.3, 1],
-                        }}
-                        className={
-                          isSplinter
-                            ? 'absolute w-4 h-1.5 rounded-[1px] bg-gradient-to-r from-[#2E1A0F] via-[#78350F] to-[#D97706] shadow-[0_2px_6px_rgba(0,0,0,0.7)]'
-                            : 'absolute w-2.5 h-2.5 rounded-[2px] bg-[#0B2E24] border border-[#F59E0B]/60 shadow-[0_2px_6px_rgba(0,0,0,0.65)]'
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {/* Pure Floating Frameless Soft "نوبت شماست" Prompt (NO background, NO border, higher up) */}
             {canHumanPlay &&
               state.phase === 'PLAYING_TRICK' &&
-              !showTrumpModal && (
+              !showTrumpModal &&
+              !tutorialConfig && (
                 <motion.div
                   data-testid="your-turn-prompt"
                   initial={reducedMotion ? false : { opacity: 0 }}
@@ -2414,11 +2615,20 @@ export const HokmTable: React.FC<HokmTableProps> = ({
         {/* Enlarged Spotlight Icon-Only Trump Selector — hoisted to z-50 ABOVE the dimmed backdrop */}
         <AnimatePresence>
           {showTrumpModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center pb-28 sm:pb-32 pointer-events-none">
+            <div
+              className={`fixed inset-0 z-50 flex items-center justify-center pointer-events-none ${
+                tutorialConfig
+                  ? 'pt-48 sm:pt-44 pb-36 sm:pb-40'
+                  : 'pb-28 sm:pb-32'
+              }`}
+            >
               <div className="pointer-events-auto">
                 <TrumpSelector
                   onSelectTrump={onChooseTrump}
                   reducedMotion={reducedMotion}
+                  allowedSuit={tutorialConfig?.allowedTrumpSuit ?? null}
+                  onWrongSuitAttempt={tutorialConfig?.onWrongTrumpAttempt}
+                  compact={Boolean(tutorialConfig)}
                 />
               </div>
             </div>
@@ -2466,12 +2676,18 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   deckId={southDeckId}
                   isLegal={legalIds.has(card.id)}
                   isSelected={selectedCardId === card.id}
+                  isTutorialTarget={
+                    Boolean(tutorialConfig?.highlightCardId) &&
+                    tutorialConfig?.highlightCardId === card.id
+                  }
                   canHumanPlay={canHumanPlay}
                   handGathered={handGathered}
                   reducedMotion={reducedMotion}
                   dropRingRef={dropRingRef}
                   onSelectCard={setSelectedCardId}
                   onPlayCard={onPlayCard}
+                  onBlockedCardTap={tutorialConfig?.onWrongCardAttempt}
+                  onDragActiveChange={tutorialConfig?.onCardDragActiveChange}
                 />
               );
             })}
@@ -2510,12 +2726,29 @@ export const HokmTable: React.FC<HokmTableProps> = ({
           </div>
         </section>
       </main>
+      </motion.div>
+
+      {/* Non-Blocking Left-Edge Owned Items Quick Switcher (Outside shaken stage for zero jitter!) */}
+      {!tutorialConfig?.hideInGameMenus && (
+        <InGameItemsMenu
+          ownedItemIds={ownedItemIds}
+          equippedSlots={equippedSlots}
+          activeTableSkinId={tableSkinId}
+          activeDeckId={deckId}
+          activeCardBackId={cardBackId}
+          activeGameEffectId={gameEffectId}
+          onEquipItemById={onEquipItemById}
+          reducedMotion={reducedMotion}
+        />
+      )}
 
       {/* Non-Blocking Right-Edge Quick Reaction Menu (Messages, Emojis, Persian Voice Callouts) */}
-      <InGameReactionMenu
-        onSendReaction={handleSendReaction}
-        reducedMotion={reducedMotion}
-      />
+      {!tutorialConfig?.hideInGameMenus && (
+        <InGameReactionMenu
+          onSendReaction={handleSendReaction}
+          reducedMotion={reducedMotion}
+        />
+      )}
 
       {/* Offline Bot Profile Inspection Modal */}
       <BotProfileModal
@@ -2558,10 +2791,11 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   id="hokm-forfeit-title"
                   className="text-lg font-extrabold text-[#FAF6EE]"
                 >
-                  انصراف از بازی حکم؟
+                  {tutorialConfig?.exitModalCopy?.title ?? 'انصراف از بازی حکم؟'}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#B8CEC6] leading-relaxed">
-                  در صورت خروج از وسط بازی، این دست به عنوان انصراف ثبت می‌شود. آیا می‌خواهید از میز خارج شوید؟
+                  {tutorialConfig?.exitModalCopy?.body ??
+                    'در صورت خروج از وسط بازی، این دست به عنوان انصراف ثبت می‌شود. آیا می‌خواهید از میز خارج شوید؟'}
                 </p>
               </div>
 
@@ -2572,7 +2806,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   data-testid="hokm-continue-btn"
                   className="min-h-[44px] rounded-xl bg-gradient-to-b from-[#F3D179] to-[#C89B3C] hover:from-[#F8DD94] hover:to-[#D4AE58] text-[#0B1628] text-sm font-extrabold transition-all cursor-pointer"
                 >
-                  ادامه بازی
+                  {tutorialConfig?.exitModalCopy?.continueLabel ?? 'ادامه بازی'}
                 </button>
                 <button
                   type="button"
@@ -2580,7 +2814,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   data-testid="hokm-forfeit-confirm-btn"
                   className="min-h-[44px] rounded-xl bg-[#991B1B]/90 hover:bg-[#B91C1C] border border-[#F87171]/40 text-white text-sm font-extrabold transition-colors cursor-pointer"
                 >
-                  انصراف و خروج
+                  {tutorialConfig?.exitModalCopy?.confirmLabel ?? 'انصراف و خروج'}
                 </button>
               </div>
             </motion.div>
@@ -2612,7 +2846,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
 
       {/* Spectacular Full-Screen Match Completion Screen (ONLY when first team reaches targetMatchScore!) */}
       <AnimatePresence>
-        {state.phase === 'MATCH_COMPLETE' &&
+        {!tutorialConfig?.hideDefaultMatchModal &&
+          state.phase === 'MATCH_COMPLETE' &&
           state.handOutcome &&
           state.matchWinner && (
             <HandResultModal
@@ -2627,6 +2862,6 @@ export const HokmTable: React.FC<HokmTableProps> = ({
             />
           )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 };

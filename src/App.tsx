@@ -6,7 +6,12 @@ import {
   ThemeMode,
   UserProfile,
 } from './platform/types/platform';
-import { PLATFORM_ASSETS, preloadPlatformAssets } from './platform/data/assets';
+import {
+  PLATFORM_ASSETS,
+  preloadPlatformAssets,
+  resolveAvatarImageSrc,
+} from './platform/data/assets';
+import { normalizeAvatarCode } from './platform/utils/profileMetrics';
 import { eyvanBgMusic } from './platform/audio/bgMusic';
 import {
   DEFAULT_OWNED_SHOP_IDS,
@@ -39,6 +44,8 @@ import {
 } from './platform/pages/GameDetailPage';
 import { FriendsPage, SocialSubTab } from './platform/pages/FriendsPage';
 import { HokmGame } from './games/hokm/HokmGame';
+import { HokmTutorialGame } from './games/hokm/HokmTutorialGame';
+import { HokmAnimationSandbox } from './games/hokm/HokmAnimationSandbox';
 import {
   OnlineHokmGame,
   OnlineHokmLaunchAction,
@@ -73,7 +80,12 @@ import {
   unequipInventorySlotRequest,
 } from './platform/items';
 
-type ActiveGameView = 'hokm-online' | 'hokm-offline' | null;
+type ActiveGameView =
+  | 'hokm-online'
+  | 'hokm-offline'
+  | 'hokm-tutorial'
+  | 'hokm-anim-sandbox'
+  | null;
 
 function getInitialRoomCodeFromQuery(): string {
   if (typeof window === 'undefined') return '';
@@ -317,14 +329,7 @@ export default function App() {
   const applyAuthenticatedUser = (user: AuthUserSummary | null) => {
     setAuthUser(user);
     if (user) {
-      const validAvatar: UserProfile['avatarCode'] =
-        user.avatarCode === 'portrait' ||
-        user.avatarCode === 'shamsa' ||
-        user.avatarCode === 'turquoise' ||
-        user.avatarCode === 'jade' ||
-        user.avatarCode === 'lapis'
-          ? user.avatarCode
-          : 'portrait';
+      const validAvatar = normalizeAvatarCode(user.avatarCode);
       setProfile((prev) => ({
         ...prev,
         id: user.userId,
@@ -690,8 +695,11 @@ export default function App() {
         return;
       }
 
-      // Active offline Hokm game has its own forfeit-confirm popstate guard
-      if (cur.activeGame === 'hokm-offline') {
+      // Active offline/tutorial Hokm game has its own exit-confirm popstate guard
+      if (
+        cur.activeGame === 'hokm-offline' ||
+        cur.activeGame === 'hokm-tutorial'
+      ) {
         return;
       }
 
@@ -1173,6 +1181,22 @@ export default function App() {
     setIsAuthModalOpen(false);
     setHokmTargetScore(req.targetMatchScore);
 
+    if (req.mode === 'anim_sandbox') {
+      setOnlineLaunchAction(null);
+      setInitialRoomCode('');
+      setAutoJoinInviteRoom(false);
+      setActiveGame('hokm-anim-sandbox');
+      return;
+    }
+
+    if (req.mode === 'tutorial') {
+      setOnlineLaunchAction(null);
+      setInitialRoomCode('');
+      setAutoJoinInviteRoom(false);
+      setActiveGame('hokm-tutorial');
+      return;
+    }
+
     if (req.mode === 'offline') {
       setOnlineLaunchAction(null);
       setInitialRoomCode('');
@@ -1198,7 +1222,7 @@ export default function App() {
     }
 
     setInitialRoomCode(req.roomCode ?? '');
-    setAutoJoinInviteRoom(false);
+    setAutoJoinInviteRoom(Boolean(req.autoJoin));
     setOnlineLaunchAction('join_room');
     setActiveGame('hokm-online');
   };
@@ -1344,6 +1368,9 @@ export default function App() {
           deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
+          ownedItemIds={profile.ownedShopItemIds}
+          equippedSlots={profile.equippedSlots}
+          onEquipItemById={handleEquipItemById}
           appearance={publicAppearance}
           isAuthenticated={Boolean(authUser)}
           initialRoomCode={initialRoomCode}
@@ -1361,14 +1388,7 @@ export default function App() {
             }))
           }
           onChangeAvatar={(nextAvatar) => {
-            const validAvatar: UserProfile['avatarCode'] =
-              nextAvatar === 'portrait' ||
-              nextAvatar === 'shamsa' ||
-              nextAvatar === 'turquoise' ||
-              nextAvatar === 'jade' ||
-              nextAvatar === 'lapis'
-                ? nextAvatar
-                : 'portrait';
+            const validAvatar = normalizeAvatarCode(nextAvatar);
             updateProfile((prev) => ({
               ...prev,
               avatarCode: validAvatar,
@@ -1399,11 +1419,18 @@ export default function App() {
       <>
         <HokmGame
           playerName={profile.username}
-          playerAvatarSrc={profile.customAvatarUrl ?? PLATFORM_ASSETS.userAvatar}
+          playerAvatarSrc={
+            profile.customAvatarUrl ??
+            resolveAvatarImageSrc(profile.avatarCode) ??
+            PLATFORM_ASSETS.userAvatar
+          }
           tableSkinId={profile.equippedTableSkinId}
           deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
+          ownedItemIds={profile.ownedShopItemIds}
+          equippedSlots={profile.equippedSlots}
+          onEquipItemById={handleEquipItemById}
           targetMatchScore={hokmTargetScore}
           soundEnabled={effectiveSfxEnabled}
           animationSpeed="normal"
@@ -1446,6 +1473,71 @@ export default function App() {
     );
   }
 
+  if (activeGame === 'hokm-tutorial') {
+    return (
+      <>
+        <HokmTutorialGame
+          playerName={profile.username}
+          playerAvatarSrc={
+            profile.customAvatarUrl ??
+            resolveAvatarImageSrc(profile.avatarCode) ??
+            PLATFORM_ASSETS.userAvatar
+          }
+          tableSkinId={profile.equippedTableSkinId}
+          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          cardBackId={profile.equippedCardBackId}
+          gameEffectId={profile.equippedGameEffectId}
+          soundEnabled={effectiveSfxEnabled}
+          reducedMotionPreference={profile.appSettings.reducedMotion}
+          onStartOfflineGame={() => {
+            setHokmTargetScore(3);
+            setActiveGame('hokm-offline');
+          }}
+          onBackToGames={() => {
+            setActiveGame(null);
+            setActiveTab('games');
+            setSelectedGameHub('hokm');
+            setHokmHubSubView('hub');
+          }}
+        />
+        {profileDrawerNode}
+        {publicProfileModalNode}
+      </>
+    );
+  }
+
+  if (activeGame === 'hokm-anim-sandbox') {
+    return (
+      <>
+        <HokmAnimationSandbox
+          playerName={profile.username}
+          playerAvatarSrc={
+            profile.customAvatarUrl ??
+            resolveAvatarImageSrc(profile.avatarCode) ??
+            PLATFORM_ASSETS.userAvatar
+          }
+          tableSkinId={profile.equippedTableSkinId}
+          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          cardBackId={profile.equippedCardBackId}
+          gameEffectId={profile.equippedGameEffectId}
+          ownedItemIds={profile.ownedShopItemIds}
+          equippedSlots={profile.equippedSlots}
+          onEquipItemById={handleEquipItemById}
+          soundEnabled={effectiveSfxEnabled}
+          reducedMotionPreference={profile.appSettings.reducedMotion}
+          onBackToGames={() => {
+            setActiveGame(null);
+            setActiveTab('games');
+            setSelectedGameHub('hokm');
+            setHokmHubSubView('hub');
+          }}
+        />
+        {profileDrawerNode}
+        {publicProfileModalNode}
+      </>
+    );
+  }
+
   // =========================================================================
   // FULL-SCREEN GAME HUB (No TopBar, No Rounded Box — Full Edge-to-Edge!)
   // =========================================================================
@@ -1459,6 +1551,8 @@ export default function App() {
           subView={hokmHubSubView}
           onSubViewChange={handleChangeHokmSubView}
           currentUserId={authUser?.userId ?? null}
+          playerUsername={authUser?.username ?? profile.username}
+          playerAvatarCode={authUser?.avatarCode ?? profile.avatarCode}
           userCoins={profile.coins}
           userGems={profile.gems}
           isAuthenticated={Boolean(authUser)}

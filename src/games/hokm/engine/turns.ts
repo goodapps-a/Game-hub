@@ -60,3 +60,13 @@ export function getPartnerSeat(seat: Seat): Seat {
 export function getOpposingTeam(team: TeamId): TeamId {
   return team === 'myTeam' ? 'opponentTeam' : 'myTeam';
 }
+
+/**
+ * Picks a uniformly random seat from the 4 table seats (south, east, north, west).
+ */
+export function pickRandomSeat(rng: () => number = Math.random): Seat {
+  const raw = rng();
+  const normalized = Number.isFinite(raw) ? raw - Math.floor(raw) : 0;
+  const idx = Math.floor(normalized * COUNTER_CLOCKWISE_ORDER.length) % COUNTER_CLOCKWISE_ORDER.length;
+  return COUNTER_CLOCKWISE_ORDER[idx];
+}

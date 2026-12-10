@@ -189,7 +189,7 @@ export class HokmRoomController {
     this.disconnectGraceMs =
       options.disconnectGraceMs ?? DEFAULT_DISCONNECT_GRACE_MS;
     this.trickCollectDelayMs = options.trickCollectDelayMs ?? 1250;
-    this.nextHandDelayMs = options.nextHandDelayMs ?? 1150;
+    this.nextHandDelayMs = options.nextHandDelayMs ?? 3300;
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? (() => Date.now());
     this.generateId = options.generateId ?? defaultGenerateId;
