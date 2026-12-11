@@ -11,8 +11,8 @@ export interface CoachPlaybackCallbacks {
 }
 
 const CACHE_PREFIX = 'eyvan-tutorial-coach-static-';
-const CACHE_NAME = `${CACHE_PREFIX}v8`;
-const STATIC_AUDIO_VERSION = 'v8-callirrhoe-64k';
+const CACHE_NAME = `${CACHE_PREFIX}v9`;
+const STATIC_AUDIO_VERSION = 'v9-aoede31-64k';
 
 let cleanedOldCaches = false;
 

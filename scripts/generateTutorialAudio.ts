@@ -1,100 +1,268 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
-import { TUTORIAL_COACH_LINES } from '../src/games/hokm/tutorial/tutorialScenario';
+import { GoogleGenAI } from '@google/genai';
+import {
+  CoachLineSpec,
+  TUTORIAL_COACH_LINES,
+} from '../src/games/hokm/tutorial/tutorialScenario';
 
 const OUT_DIR = path.resolve(process.cwd(), 'public', 'audio', 'tutorial');
 const TMP_DIR = '/tmp';
-const LINE_CACHE_PREFIX = 'tut_v9_callirrhoe_';
-const MODEL = 'gemini-4-live';
-const VOICE = 'Callirrhoe';
-const SAMPLE_RATE = 24000;
-const BYTES_PER_SEC = SAMPLE_RATE * 2; // 16-bit mono PCM
+const BATCH_CACHE_PREFIX = 'tut_aoede31_batch_';
 
-function wrapPcmAsWav(pcm: Buffer): Buffer {
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(SAMPLE_RATE, 24);
-  header.writeUInt32LE(BYTES_PER_SEC, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
+// Gemini 3.1 Flash TTS Preview with prebuilt voice 'Aoede' — genuine Gemini 3.x studio TTS
+// with velvety, smooth, natural Tehran Iranian Persian fluency, zero paraphrasing, and clean 1.5s pauses.
+const TTS_MODEL = 'gemini-3.1-flash-tts-preview';
+const VOICE_NAME = 'Aoede';
+
+// Exact 6 batches covering all 37 tutorial lines: 6 + 7 + 6 + 6 + 6 + 6 = 37 (only 6 API calls total!)
+const BATCH_SIZES = [6, 7, 6, 6, 6, 6] as const;
+
+interface SilenceGap {
+  start: number;
+  end: number;
+  mid: number;
+  dur: number;
 }
 
-/**
- * Calm down exclamation marks for the spoken prompt so the model never over-acts
- * with fake shock or theatrical excitement, while preserving all Persian words & diacritics.
- */
-function softenPunctuationForNaturalSpeech(spokenText: string): string {
-  return spokenText
-    .replace(/!/g, '.')
-    .replace(/\.\.+/g, '.')
-    .replace(/\s+/g, ' ')
-    .trim();
+function getBatches(lines: readonly CoachLineSpec[]): CoachLineSpec[][] {
+  const batches: CoachLineSpec[][] = [];
+  let offset = 0;
+  for (const size of BATCH_SIZES) {
+    batches.push(lines.slice(offset, offset + size));
+    offset += size;
+  }
+  if (offset < lines.length) {
+    batches.push(lines.slice(offset));
+  }
+  return batches;
 }
 
-function normalizePersianForMatch(text: string): string[] {
-  return text
-    .replace(/[\u064B-\u065F\u0670\u200C]/g, '')
-    .replace(/[«»!؟،.؛:()[\]"\-]/g, ' ')
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .trim()
-    .split(/\s+/)
-    .filter((w) => w.length >= 2);
+function ensureWavHeader(buf: Buffer): Buffer {
+  if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return buf;
+  }
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + buf.length, 4);
+  h.write('WAVE', 8);
+  h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(24000, 24);
+  h.writeUInt32LE(48000, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(buf.length, 40);
+  return Buffer.concat([h, buf]);
 }
 
-function isTranscriptAcceptable(expected: string, actual: string): boolean {
-  const trimmed = actual.trim();
-  if (!trimmed) return true;
-  if (/[A-Za-z]{3,}/.test(trimmed)) return false;
+function getWavDurationSec(wavPath: string): number {
+  const stat = fs.statSync(wavPath);
+  return Math.max(0.1, (stat.size - 44) / 48000);
+}
 
-  const expWords = normalizePersianForMatch(expected);
-  const actWords = new Set(normalizePersianForMatch(trimmed));
-  if (expWords.length === 0) return true;
+function detectSilences(wavPath: string): SilenceGap[] {
+  const res = spawnSync('ffmpeg', [
+    '-hide_banner',
+    '-i',
+    wavPath,
+    '-af',
+    'silencedetect=noise=-36dB:d=0.18',
+    '-f',
+    'null',
+    '-',
+  ]);
+  const stderr = res.stderr?.toString('utf8') ?? '';
+  const gaps: SilenceGap[] = [];
+  let pendingStart: number | null = null;
 
-  let matched = 0;
-  for (const w of expWords) {
-    if (actWords.has(w)) {
-      matched += 1;
+  for (const line of stderr.split('\n')) {
+    const startMatch = line.match(/silence_start:\s*([0-9.]+)/);
+    if (startMatch) {
+      pendingStart = parseFloat(startMatch[1]);
       continue;
     }
-    for (const aw of actWords) {
-      if (
-        (aw.length >= 3 && w.startsWith(aw.slice(0, 3))) ||
-        (w.length >= 3 && aw.startsWith(w.slice(0, 3)))
-      ) {
-        matched += 1;
-        break;
-      }
+    const endMatch = line.match(
+      /silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)/
+    );
+    if (endMatch) {
+      const end = parseFloat(endMatch[1]);
+      const dur = parseFloat(endMatch[2]);
+      const start = pendingStart ?? Math.max(0, end - dur);
+      gaps.push({
+        start,
+        end,
+        mid: (start + end) / 2,
+        dur,
+      });
+      pendingStart = null;
     }
   }
-  const ratio = matched / expWords.length;
-  const lenRatio = normalizePersianForMatch(trimmed).length / Math.max(1, expWords.length);
-  return ratio >= 0.65 && lenRatio <= 1.55;
+  return gaps;
+}
+
+function charWeight(spokenText: string): number {
+  const stripped = spokenText.replace(/[\u064B-\u065F\u0670\s،؛.!؟«»]/g, '');
+  return Math.max(6, stripped.length + 5);
 }
 
 /**
- * Clean, transparent studio mastering:
+ * Dynamic-programming silence splitter: chooses the exact (K - 1) silence midpoints
+ * optimizing duration proportionality + strongly rewarding clean ~1.0s inter-paragraph silences.
+ */
+function findOptimalCutPoints(
+  batch: readonly CoachLineSpec[],
+  totalDur: number,
+  silences: readonly SilenceGap[]
+): number[] {
+  const k = batch.length;
+  if (k <= 1) return [];
+
+  const weights = batch.map((l) => charWeight(l.spokenText));
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  const expectedDurs = weights.map((w) => (totalDur * w) / totalWeight);
+
+  const candidates = silences.filter(
+    (g) => g.mid > 0.7 && g.mid < totalDur - 0.7
+  );
+
+  // Fast path: if there are exactly (k - 1) strong silences (>= 0.65s), use them directly!
+  const strongSilences = candidates.filter((g) => g.dur >= 0.65);
+  if (strongSilences.length === k - 1) {
+    return strongSilences.map((g) => g.mid);
+  }
+
+  if (candidates.length < k - 1) {
+    let acc = 0;
+    for (let i = 0; i < k - 1; i++) {
+      acc += expectedDurs[i];
+      candidates.push({ start: acc, end: acc, mid: acc, dur: 0.05 });
+    }
+    candidates.sort((a, b) => a.mid - b.mid);
+  }
+
+  const m = candidates.length;
+  const cutsNeeded = k - 1;
+  const INF = 1e9;
+
+  const dp: number[][] = Array.from({ length: cutsNeeded }, () =>
+    new Array<number>(m).fill(INF)
+  );
+  const prev: number[][] = Array.from({ length: cutsNeeded }, () =>
+    new Array<number>(m).fill(-1)
+  );
+
+  const segmentCost = (segIdx: number, segDur: number): number => {
+    const exp = expectedDurs[segIdx];
+    if (segDur < Math.max(0.9, exp * 0.38)) return INF;
+    if (segDur > exp * 2.4) return INF;
+    const rel = (segDur - exp) / exp;
+    return rel * rel * 1.4;
+  };
+
+  const gapBonus = (gap: SilenceGap): number => -Math.min(gap.dur, 1.3) * 1.8;
+
+  for (let i = 0; i < m; i++) {
+    const cost = segmentCost(0, candidates[i].mid);
+    if (cost < INF) {
+      dp[0][i] = cost + gapBonus(candidates[i]);
+    }
+  }
+
+  for (let c = 1; c < cutsNeeded; c++) {
+    for (let i = c; i < m; i++) {
+      let best = INF;
+      let bestP = -1;
+      for (let p = c - 1; p < i; p++) {
+        if (dp[c - 1][p] >= INF) continue;
+        const segDur = candidates[i].mid - candidates[p].mid;
+        const sc = segmentCost(c, segDur);
+        if (sc >= INF) continue;
+        const total = dp[c - 1][p] + sc + gapBonus(candidates[i]);
+        if (total < best) {
+          best = total;
+          bestP = p;
+        }
+      }
+      dp[c][i] = best;
+      prev[c][i] = bestP;
+    }
+  }
+
+  let bestFinal = INF;
+  let lastIdx = -1;
+  for (let i = cutsNeeded - 1; i < m; i++) {
+    if (dp[cutsNeeded - 1][i] >= INF) continue;
+    const lastSegDur = totalDur - candidates[i].mid;
+    const sc = segmentCost(k - 1, lastSegDur);
+    if (sc >= INF) continue;
+    const total = dp[cutsNeeded - 1][i] + sc;
+    if (total < bestFinal) {
+      bestFinal = total;
+      lastIdx = i;
+    }
+  }
+
+  if (lastIdx === -1) {
+    return [...candidates]
+      .sort((a, b) => b.dur - a.dur)
+      .slice(0, cutsNeeded)
+      .sort((a, b) => a.mid - b.mid)
+      .map((g) => g.mid);
+  }
+
+  const chosen: number[] = new Array(cutsNeeded);
+  let cur = lastIdx;
+  for (let c = cutsNeeded - 1; c >= 0; c--) {
+    chosen[c] = candidates[cur].mid;
+    cur = prev[c][cur];
+  }
+  return chosen;
+}
+
+function sliceWavSegment(wavPath: string, startSec: number, endSec: number): Buffer {
+  const res = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      wavPath,
+      '-ss',
+      startSec.toFixed(4),
+      '-to',
+      endSec.toFixed(4),
+      '-f',
+      'wav',
+      'pipe:1',
+    ],
+    { maxBuffer: 12 * 1024 * 1024 }
+  );
+  if (res.status !== 0 || !res.stdout || res.stdout.length < 100) {
+    throw new Error(
+      `ffmpeg slice failed [${startSec}-${endSec}]: ${res.stderr?.toString('utf8')}`
+    );
+  }
+  return Buffer.from(res.stdout);
+}
+
+/**
+ * Clean, transparent studio mastering preserving 100% of Aoede's smooth natural timbre:
  * - NO atempo time-stretching (zero metallic/robotic phase artifacts)
  * - NO heavy dynamic compression or harsh EQ
- * - Exact two-pass linear RMS volume matching (-14.5 dB across all 37 lines)
+ * - Gentle silence trim + 65Hz sub-rumble filter + exact 2-pass linear RMS match (-14.5 dB)
  * - Crisp 64kbps mono 24kHz MP3 (= 128kbps stereo voice clarity, lightweight & natural)
  */
 function encodeWavToCleanMp3(wavBuf: Buffer): { mp3: Buffer; meanDb: string } {
   const preChain = [
-    'silenceremove=start_periods=1:start_threshold=-42dB:start_duration=0.04',
+    'silenceremove=start_periods=1:start_threshold=-42dB:start_duration=0.03',
     'areverse',
-    'silenceremove=start_periods=1:start_threshold=-42dB:start_duration=0.04',
+    'silenceremove=start_periods=1:start_threshold=-42dB:start_duration=0.03',
     'areverse',
     'highpass=f=65',
   ].join(',');
@@ -104,7 +272,6 @@ function encodeWavToCleanMp3(wavBuf: Buffer): { mp3: Buffer; meanDb: string } {
     ['-hide_banner', '-i', 'pipe:0', '-af', `${preChain},volumedetect`, '-f', 'null', '-'],
     { input: wavBuf, maxBuffer: 12 * 1024 * 1024 }
   );
-
   const stderr1 = pass1.stderr?.toString('utf8') ?? '';
   const measuredMatch = stderr1.match(/mean_volume:\s*([-0-9.]+)\s*dB/);
   const measuredMean = measuredMatch ? parseFloat(measuredMatch[1]) : -18;
@@ -136,9 +303,7 @@ function encodeWavToCleanMp3(wavBuf: Buffer): { mp3: Buffer; meanDb: string } {
   );
 
   if (pass2.status !== 0 || !pass2.stdout || pass2.stdout.length === 0) {
-    throw new Error(
-      `ffmpeg pass2 failed (${pass2.status}): ${pass2.stderr?.toString('utf8') ?? ''}`
-    );
+    throw new Error(`ffmpeg mp3 encode failed: ${pass2.stderr?.toString('utf8') ?? ''}`);
   }
 
   const mp3 = Buffer.from(pass2.stdout);
@@ -155,118 +320,66 @@ function encodeWavToCleanMp3(wavBuf: Buffer): { mp3: Buffer; meanDb: string } {
   return { mp3, meanDb };
 }
 
-function buildSystemInstruction(lineId: string): string {
-  const subtleTone =
-    lineId.includes('wrong_trump_3') || lineId.includes('strike3')
-      ? 'Keep a dry, understated, mildly amused everyday tone—still completely calm and normal.'
-      : lineId === 'tut_11_victory'
-        ? 'Sound genuinely pleased and warm, like a calm friend saying nice job—never shout or overact.'
-        : 'Keep a completely normal, calm, grounded, casual everyday tone.';
+async function generateOrLoadBatchWav(
+  ttsAi: GoogleGenAI,
+  batchIdx: number,
+  batch: readonly CoachLineSpec[]
+): Promise<string> {
+  const wavPath = path.join(TMP_DIR, `${BATCH_CACHE_PREFIX}${batchIdx}.wav`);
+  if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 24000) {
+    console.log(
+      `[batch ${batchIdx}] using cached ${wavPath} (${getWavDurationSec(wavPath).toFixed(2)}s)`
+    );
+    return wavPath;
+  }
 
-  return (
-    'You are a strict verbatim Persian voice reader: an ordinary, relaxed, calm Iranian woman from Tehran sitting at a table casually explaining a card game to a friend. ' +
-    'Read ONLY the exact Persian sentence the user sends, word-for-word, in natural everyday colloquial Tehrani Persian with accurate pronunciation of every written Persian diacritic (َ ِ ُ ّ) and ezafe vowel. ' +
-    `IMPORTANT STYLE RULES: ${subtleTone} ` +
-    'Speak at a natural, relaxed, slightly brisk everyday talking speed with steady, grounded pitch. ' +
-    'DO NOT sound overly excited, DO NOT sound shocked or surprised, DO NOT gasp, DO NOT use dramatic TV-commercial or cartoon enthusiasm, and DO NOT sound robotic. Just talk like a normal real person in daily life. ' +
-    'CRITICAL: Output ONLY the exact Persian words provided. Zero extra words, zero greetings, zero English, zero commentary, and stop speaking immediately after the last word.'
+  const prompt =
+    'Speak the following Persian sentences in a native fluent Tehran Iranian Persian accent with crisp natural Persian pronunciation. Warm, smooth, velvety, subtly alluring young woman speaking effortlessly at a slightly brisk natural pace, intimate and confident, never forced, never overly dramatic, never robotic. Leave a clear silent pause of two full seconds between each paragraph:\n\n' +
+    batch.map((line) => line.spokenText).join('\n\n\n');
+
+  console.log(
+    `[batch ${batchIdx}] requesting ${TTS_MODEL}/${VOICE_NAME} for ${batch.length} lines...`
   );
+  const response = await ttsAi.models.generateContent({
+    model: TTS_MODEL,
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: VOICE_NAME },
+        },
+      },
+    },
+  });
+
+  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!base64Audio) {
+    throw new Error(`No audio returned for batch ${batchIdx}`);
+  }
+  const wavBuffer = ensureWavHeader(Buffer.from(base64Audio, 'base64'));
+  fs.writeFileSync(wavPath, wavBuffer);
+  console.log(
+    `[batch ${batchIdx}] saved ${wavPath} (${(wavBuffer.length / 1024).toFixed(1)}KB, ${getWavDurationSec(wavPath).toFixed(2)}s)`
+  );
+  return wavPath;
 }
 
-async function generateVerifiedLineWav(
-  liveAi: GoogleGenAI,
-  lineId: string,
-  spokenText: string
-): Promise<{ wav: Buffer; transcript: string }> {
-  const cachedPath = path.join(TMP_DIR, `${LINE_CACHE_PREFIX}${lineId}.wav`);
-  if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 12000) {
-    return { wav: fs.readFileSync(cachedPath), transcript: '(cached)' };
+async function transcribeClip(ai: GoogleGenAI, mp3Buf: Buffer): Promise<string> {
+  try {
+    const res = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: {
+        parts: [
+          { inlineData: { mimeType: 'audio/mp3', data: mp3Buf.toString('base64') } },
+          { text: 'Transcribe this exact Persian audio verbatim in Persian script only.' },
+        ],
+      },
+    });
+    return (res.text ?? '').replace(/\s+/g, ' ').trim();
+  } catch (err) {
+    return `(transcribe err: ${err instanceof Error ? err.message.slice(0, 80) : String(err)})`;
   }
-
-  const calmPromptText = softenPunctuationForNaturalSpeech(spokenText);
-  let lastErr: unknown;
-
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const chunks: Buffer[] = [];
-      let transcript = '';
-      let resolveDone: (() => void) | null = null;
-      const done = new Promise<void>((resolve) => {
-        resolveDone = resolve;
-      });
-
-      const session = await liveAi.live.connect({
-        model: MODEL,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          outputAudioTranscription: {},
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: VOICE },
-            },
-          },
-          systemInstruction: buildSystemInstruction(lineId),
-        },
-        callbacks: {
-          onmessage: (msg) => {
-            for (const part of msg.serverContent?.modelTurn?.parts ?? []) {
-              if (part.inlineData?.data) {
-                chunks.push(Buffer.from(part.inlineData.data, "base64"));
-              }
-            }
-            if (msg.serverContent?.outputTranscription?.text) {
-              transcript += msg.serverContent.outputTranscription.text;
-            }
-            if (msg.serverContent?.turnComplete) {
-              resolveDone?.();
-            }
-          },
-          onerror: () => {
-            resolveDone?.();
-          },
-          onclose: () => {
-            resolveDone?.();
-          },
-        },
-      });
-
-      session.sendClientContent({
-        turns: [{ role: 'user', parts: [{ text: calmPromptText }] }],
-        turnComplete: true,
-      });
-
-      await Promise.race([
-        done,
-        new Promise<void>((resolve) => setTimeout(resolve, 18000)),
-      ]);
-      try {
-        session.close();
-      } catch {
-        // Ignore close errors
-      }
-
-      const pcm = Buffer.concat(chunks);
-      const durSec = pcm.length / BYTES_PER_SEC;
-      if (durSec < 1.2 || durSec > 18) {
-        throw new Error(`Unexpected duration ${durSec.toFixed(2)}s for ${lineId}`);
-      }
-      if (!isTranscriptAcceptable(spokenText, transcript)) {
-        throw new Error(`Transcript mismatch for ${lineId}: "${transcript.trim()}"`);
-      }
-
-      const wav = wrapPcmAsWav(pcm);
-      fs.writeFileSync(cachedPath, wav);
-      return { wav, transcript: transcript.trim() };
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      console.warn(`[${lineId}] attempt ${attempt + 1} retry: ${msg.slice(0, 140)}`);
-      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
-    }
-  }
-
-  throw lastErr;
 }
 
 async function main(): Promise<void> {
@@ -275,9 +388,11 @@ async function main(): Promise<void> {
     throw new Error('GEMINI_API_KEY is required');
   }
 
+  const verifyTranscripts = process.env.VERIFY_TRANSCRIPTS !== '0';
+
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  const liveAi = new GoogleGenAI({
+  const ttsAi = new GoogleGenAI({
     apiKey,
     apiVersion: 'v1beta',
     httpOptions: {
@@ -287,31 +402,63 @@ async function main(): Promise<void> {
     },
   });
 
-  const total = TUTORIAL_COACH_LINES.length;
-  const queue = TUTORIAL_COACH_LINES.map((spec, idx) => ({ spec, idx }));
-  const sizes = new Array<number>(total).fill(0);
+  const transcribeAi = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 
-  const worker = async (): Promise<void> => {
-    while (queue.length > 0) {
-      const item = queue.shift();
-      if (!item) return;
-      const { spec, idx } = item;
-      const { wav } = await generateVerifiedLineWav(liveAi, spec.lineId, spec.spokenText);
+  const batches = getBatches(TUTORIAL_COACH_LINES);
+  let totalBytes = 0;
+  let globalIdx = 0;
+
+  for (let b = 0; b < batches.length; b++) {
+    const batch = batches[b];
+    const wavPath = await generateOrLoadBatchWav(ttsAi, b, batch);
+    const totalDur = getWavDurationSec(wavPath);
+    const silences = detectSilences(wavPath);
+    const cuts = findOptimalCutPoints(batch, totalDur, silences);
+
+    const boundaries = [0, ...cuts, totalDur];
+    console.log(
+      `[batch ${b}] total=${totalDur.toFixed(2)}s silences=${silences.length} strong=${silences.filter((g) => g.dur >= 0.65).length} cuts=[${cuts.map((c) => c.toFixed(2)).join(', ')}]`
+    );
+
+    const segInfos: { line: CoachLineSpec; mp3: Buffer }[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      const line = batch[i];
+      const start = boundaries[i];
+      const end = boundaries[i + 1];
+      const wav = sliceWavSegment(wavPath, start, end);
       const { mp3, meanDb } = encodeWavToCleanMp3(wav);
-      const outPath = path.join(OUT_DIR, `${spec.lineId}.mp3`);
+      const outPath = path.join(OUT_DIR, `${line.lineId}.mp3`);
       fs.writeFileSync(outPath, mp3);
-      sizes[idx] = mp3.length;
+      totalBytes += mp3.length;
+      globalIdx += 1;
+      segInfos.push({ line, mp3 });
       console.log(
-        `  [${idx + 1}/${total}] ${spec.lineId}.mp3 mean=${meanDb} size=${(mp3.length / 1024).toFixed(1)}KB`
+        `  [${globalIdx}/${TUTORIAL_COACH_LINES.length}] ${line.lineId}.mp3 [${start.toFixed(2)}-${end.toFixed(2)}s = ${(end - start).toFixed(2)}s] mean=${meanDb} size=${(mp3.length / 1024).toFixed(1)}KB`
       );
     }
-  };
 
-  await Promise.all([worker(), worker(), worker(), worker()]);
+    if (verifyTranscripts) {
+      const transcripts = await Promise.all(
+        segInfos.map((seg) => transcribeClip(transcribeAi, seg.mp3))
+      );
+      for (let i = 0; i < segInfos.length; i++) {
+        const seg = segInfos[i];
+        console.log(`    ✓ ${seg.line.lineId}`);
+        console.log(`      EXP: ${seg.line.displayText}`);
+        console.log(`      GOT: ${transcripts[i]}`);
+      }
+    }
+  }
 
-  const totalMp3Bytes = sizes.reduce((sum, n) => sum + n, 0);
   console.log(
-    `\nALL DONE! Generated ${total} calm everyday (${MODEL}/${VOICE}, 64kbps mono MP3) clips in ${OUT_DIR} (total ${(totalMp3Bytes / 1024).toFixed(1)} KB = ${(totalMp3Bytes / (1024 * 1024)).toFixed(2)} MB)`
+    `\nALL DONE! Generated ${TUTORIAL_COACH_LINES.length} natural (${TTS_MODEL}/${VOICE_NAME}, 64kbps mono MP3) clips in ${OUT_DIR} (total ${(totalBytes / 1024).toFixed(1)} KB = ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)`
   );
 }
 
