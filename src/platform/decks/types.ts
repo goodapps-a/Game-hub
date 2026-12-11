@@ -2,6 +2,7 @@ import type { Rank, Suit } from '../../games/hokm/engine/types';
 import type { ShopRarity } from '../types/platform';
 
 export const EYVAN_CLASSIC_DECK_ID = 'eyvan-classic' as const;
+export const DEFAULT_GLOBAL_CLASSIC_DECK_ID = 'public-domain-cc0' as const;
 export const DECK_SCHEMA_VERSION = 1 as const;
 
 export type CardAssetKey = `${Suit}-${Rank}`;

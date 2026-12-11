@@ -120,11 +120,14 @@ export interface LocalCosmeticPreferences {
   gems?: number;
 }
 
+export const DEFAULT_STARTING_COINS = 1000;
+
 export const DEFAULT_OWNED_SHOP_IDS: readonly string[] = [
   'cb-shamsa',
   'tt-traditional',
   'af-banner-royal',
   'deck-eyvan-classic',
+  'deck-public-domain-cc0',
 ];
 
 function isSafeDataImageUrl(val: unknown): val is string {
@@ -271,13 +274,12 @@ export function saveLocalAudioPrefs(prefs: LocalAudioPrefs): void {
 
 /**
  * Neutral default profile for an unauthenticated guest session with a random guest ID.
- * Guests start with 0 coins & 0 gems and can immediately play Hokm; server-persisted
- * purchases/inventory require an Eyvan account (with free Test Mode preview/claim).
+ * New players start with 1,000 coins & 0 gems and the Classic Global deck equipped by default.
  */
 export function createInitialGuestProfile(themeMode: ThemeMode): UserProfile {
   const guestId = getOrCreateRandomGuestId();
   const cosmetics = loadLocalCosmetics();
-  const equippedDeckId = cosmetics.equippedDeckId ?? 'eyvan-classic';
+  const equippedDeckId = cosmetics.equippedDeckId ?? 'public-domain-cc0';
   const equippedTableSkinId = cosmetics.equippedTableSkinId ?? 'tt-traditional';
   const equippedCardBackId = cosmetics.equippedCardBackId ?? 'cb-shamsa';
   const bannerItemId =
@@ -327,7 +329,7 @@ export function createInitialGuestProfile(themeMode: ThemeMode): UserProfile {
     level: 1,
     xp: 0,
     xpToNextLevel: 100,
-    coins: cosmetics.coins ?? 0,
+    coins: cosmetics.coins ?? DEFAULT_STARTING_COINS,
     gems: cosmetics.gems ?? 0,
     stats: {
       gamesPlayed: 0,

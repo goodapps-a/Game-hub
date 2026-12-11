@@ -20,6 +20,8 @@ export interface IntroBeatSpec {
   /** Either highlight a fixed seat with the Hakem crown, or rotate it smoothly across all 4 seats */
   readonly crownMode: 'fixed' | 'rotate';
   readonly crownSeat: Seat;
+  /** Gently highlights Parvin (north) as the player's partner seated across the table */
+  readonly highlightPartner?: boolean;
   /** Label shown on the primary Next arrow button */
   readonly nextLabel?: string;
 }
@@ -37,6 +39,8 @@ export interface ScriptedTrickSpec {
   readonly promptLineIds: readonly string[];
   /** Strike 1 (logical) wrong-card nudge line for this specific trick (Strikes 2 & 3 escalate!) */
   readonly wrongStrike1LineId: string;
+  /** Optional Strike 1 line when player taps another card of the SAME suit as target (e.g. high Heart instead of low Heart) */
+  readonly wrongStrike1SameSuitLineId?: string;
   /** Pointer animation style for South's turn (shown on the final prompt beat) */
   readonly pointerMode: 'drag-card' | 'tap-card';
   /** Short action micro-hint shown when waiting for player's move */
@@ -170,6 +174,14 @@ export const TUTORIAL_INTRO_BEATS: readonly IntroBeatSpec[] = [
     lineId: 'intro_01_hi',
     crownMode: 'fixed',
     crownSeat: 'south',
+    highlightPartner: true,
+    nextLabel: 'بعدی',
+  },
+  {
+    lineId: 'intro_02_partner',
+    crownMode: 'fixed',
+    crownSeat: 'south',
+    highlightPartner: true,
     nextLabel: 'بعدی',
   },
   {
@@ -227,42 +239,49 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'intro_01_hi',
     topicLabel: 'آشنایی',
     displayText: 'سلام! من پروینم، یار تو تو این بازی.',
-    spokenText: 'سلام، من پروینم، یارِ تو تو این بازی.',
+    spokenText: 'سَلام، مَن پَروینَم، یارِ تو تویِ این بازی.',
     styleCue: 'Calm, relaxed, soft-spoken casual greeting',
+  },
+  {
+    lineId: 'intro_02_partner',
+    topicLabel: 'یارِ تو کیه؟',
+    displayText: 'من که دقیقاً روبه‌روت نشستم یارِ توام؛ سهراب و فرهاد حریفمونن.',
+    spokenText: 'بازی دو بِه دوئه؛ مَن که دَقیقاً روبِ‌روت نِشَستَم یارِ توئَم، سُهراب و فَرهاد حَریفِمونَن.',
+    styleCue: 'Warm, clear, friendly everyday Tehrani conversational tone',
   },
   {
     lineId: 'intro_02_goal',
     topicLabel: 'شروع آموزش',
     displayText: 'قراره خیلی راحت و عملی بهت حکم یاد بدم.',
-    spokenText: 'قراره خیلی راحت و عملی بهت حکم یاد بدم.',
+    spokenText: 'قَراره خیلی راحَت و عَمَلی بِهِت حُکم یاد بِدَم.',
     styleCue: 'Calm, natural, casual everyday tone',
   },
   {
     lineId: 'intro_03_hakem_rotate',
     topicLabel: 'حاکم کیه؟',
     displayText: 'هر دست یه نفر حاکم می‌شه و خال حکم رو انتخاب می‌کنه.',
-    spokenText: 'هر دست یه نفر حاکم می‌شه و خالِ حکم رو انتخاب می‌کنه.',
+    spokenText: 'هَر دَست یِه نَفَر حاکِم می‌شه و خالِ حُکم رو اِنتِخاب می‌کنه.',
     styleCue: 'Calm, clear, unhurried conversational tone',
   },
   {
     lineId: 'intro_04_hakem_win',
     topicLabel: 'حفظ حاکمی',
     displayText: 'اگه اون دست رو ببری، دور بعد هم خودت حاکم می‌مونی.',
-    spokenText: 'اگه اون دست رو ببری، دورِ بعد هم خودت حاکم می‌مونی.',
+    spokenText: 'اَگه اون دَست رو بِبَری، دورِ بَعد هَم خودِت حاکِم می‌مونی.',
     styleCue: 'Relaxed, warm, everyday conversational tone',
   },
   {
     lineId: 'intro_05_hakem_lose',
     topicLabel: 'نوبت سهراب',
     displayText: 'ولی اگه ببازی، حاکم می‌شه نفر بعدی یعنی سهراب.',
-    spokenText: 'ولی اگه ببازی، حاکم می‌شه نفرِ بعدی، یعنی سهراب.',
+    spokenText: 'وَلی اَگه بِبازی، حاکِم می‌شه نَفَرِ بَعدی، یَعنی سُهراب.',
     styleCue: 'Calm, natural, even-toned everyday speech',
   },
   {
     lineId: 'intro_06_lets_go',
     topicLabel: 'شروع',
     displayText: 'خب بریم شروع کنیم، این دست خودت حاکمی.',
-    spokenText: 'خب بریم شروع کنیم، این دست خودت حاکمی.',
+    spokenText: 'خُب، بِریم شُروع کُنیم، این دَست خودِت حاکِمی.',
     styleCue: 'Relaxed, friendly, understated casual speech',
   },
 
@@ -271,14 +290,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_01a_five_cards',
     topicLabel: '۵ کارت اول',
     displayText: 'چون حاکمی اول ۵ تا کارت گرفتی که حکم رو انتخاب کنی.',
-    spokenText: 'چون حاکمی، اول پنج تا کارت گرفتی که حکم رو انتخاب کنی.',
+    spokenText: 'چون حاکِمی، اَوَّل پَنج‌تا کارت گِرِفتی که حُکم رو اِنتِخاب کُنی.',
     styleCue: 'Calm, natural, casual conversational tone',
   },
   {
     lineId: 'tut_01b_pick_hearts',
     topicLabel: 'انتخاب حکم',
     displayText: '۳ تا دل قوی داری، بزن روی «دل» که حکم بشه.',
-    spokenText: 'سه تا دلِ قوی داری، بزن روی دل که حکم بشه.',
+    spokenText: 'سه‌تا دِلِ قَوی داری، بِزَن رویِ دِل که حُکم بِشه.',
     styleCue: 'Relaxed, helpful, understated everyday voice',
   },
 
@@ -287,21 +306,21 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_wrong_trump_1',
     topicLabel: 'پیشنهاد یار',
     displayText: 'آس و شاه و بی‌بی دل دستته، دل رو بگیری خیلی بهتره.',
-    spokenText: 'ببین آس و شاه و بی‌بیِ دل دستته، دل رو بگیری خیلی بهتره.',
+    spokenText: 'بِبین، آس و شاه و بی‌بی‌یِ دِل دَستِتِه، دِل رو بِگیری خیلی بِهتَره.',
     styleCue: 'Calm, logical, gentle conversational tone',
   },
   {
     lineId: 'tut_wrong_trump_2',
     topicLabel: 'یه بار دیگه',
     displayText: 'جدی میگم غیر از دل ضرر می‌کنیم، دل رو انتخاب کن.',
-    spokenText: 'جدی میگم، غیر از دل ضرر می‌کنیم، دل رو انتخاب کن.',
+    spokenText: 'جِدّی میگَم، غِیر اَز دِل ضَرَر می‌کنیم، دِل رو اِنتِخاب کُن.',
     styleCue: 'Patient, slightly dry, matter-of-fact conversational tone',
   },
   {
     lineId: 'tut_wrong_trump_3',
     topicLabel: 'لجبازی نکن',
     displayText: 'ای بابا لجبازی نکن دیگه، گفتم دل رو بردار!',
-    spokenText: 'ای بابا، لجبازی نکن دیگه، گفتم دل رو بردار.',
+    spokenText: 'اِی بابا، لَجبازی نَکُن دیگه، گُفتَم دِل رو بَردار.',
     styleCue: 'Mildly annoyed, dryly exasperated friend, not shouting, natural irritation',
   },
 
@@ -310,14 +329,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_wrong_card_strike2',
     topicLabel: 'گوش کن',
     displayText: 'بهترین حرکت همون کارت روشنه، همونو بنداز وسط.',
-    spokenText: 'باور کن بهترین حرکت همون کارتِ روشنه، همونو بنداز وسط.',
+    spokenText: 'باوَر کُن بِهتَرین حَرِکَت هَمون کارتِ روشَنِه، هَمونو بِنداز وَسَط.',
     styleCue: 'Calm, logical, matter-of-fact friend',
   },
   {
     lineId: 'tut_wrong_card_strike3',
     topicLabel: 'ای بابا',
-    displayText: 'ای بابا گوش نمی‌دی به یارتا، همون کارت روشن رو بنداز دیگه!',
-    spokenText: 'ای بابا، گوش نمی‌دی به یارتا، همون کارتِ روشن رو بنداز دیگه.',
+    displayText: 'ای بابا گوش نمی‌دی به یارِتا، همون کارت روشن رو بنداز دیگه!',
+    spokenText: 'اِی بابا، گوش نِمی‌دی بِه یارِتا، هَمون کارتِ روشَن رو بِنداز دیگه.',
     styleCue: 'Mildly annoyed, dryly exasperated friend, natural unforced irritation',
   },
 
@@ -326,21 +345,21 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_02a_ace_rule',
     topicLabel: 'قدرت کارت‌ها',
     displayText: 'عالی، حکم شد دل. توی حکم «آس» از همه کارت‌ها بالاتره.',
-    spokenText: 'عالی، حکم شد دل. توی حکم، آس از همه کارت‌ها بالاتره.',
+    spokenText: 'عالی، حُکم شُد دِل. تویِ حُکم، آس اَز هَمه کارت‌ها بالاتَره.',
     styleCue: 'Calm, pleasant, everyday conversational tone',
   },
   {
     lineId: 'tut_02b_play_spades_a',
     topicLabel: 'آس پیک',
     displayText: 'آس پیک رو بکش وسط تا دست اول رو ببریم.',
-    spokenText: 'آسِ پیک رو بکش وسط تا دستِ اول رو ببریم.',
+    spokenText: 'آسِ پیک رو بِکِش وَسَط تا دَستِ اَوَّل رو بِبَریم.',
     styleCue: 'Relaxed, natural, helpful tone',
   },
   {
     lineId: 'tut_wrong_trick1',
     topicLabel: 'آس پیک',
     displayText: 'الان آس پیک از همه مطمئن‌تره، همونو بکش وسط.',
-    spokenText: 'الان آسِ پیک از همه مطمئن‌تره، همونو بکش وسط.',
+    spokenText: 'اَلآن آسِ پیک اَز هَمه مُطمَئِن‌تَره، هَمونو بِکِش وَسَط.',
     styleCue: 'Calm, logical everyday speech',
   },
 
@@ -349,21 +368,21 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_03_trick2_king',
     topicLabel: 'شروع با شاه',
     displayText: '۱ بر ۰ شدیم. حالا شاه خشت رو بکش وسط ببینیم آس دست کیه.',
-    spokenText: 'یک به صفر شدیم. حالا شاهِ خشت رو بکش وسط ببینیم آس دست کیه.',
+    spokenText: 'یِک بِه صِفر شُدیم. حالا شاهِ خِشت رو بِکِش وَسَط بِبینیم آس دَستِ کیه.',
     styleCue: 'Relaxed, conversational everyday speech',
   },
   {
     lineId: 'tut_wrong_trick2',
     topicLabel: 'شاه خشت',
     displayText: 'این دور شاه خشت رو امتحان می‌کنیم، همونو بنداز.',
-    spokenText: 'این دور شاهِ خشت رو امتحان می‌کنیم، همونو بنداز.',
+    spokenText: 'این دور شاهِ خِشت رو اِمتِحان می‌کنیم، هَمونو بِنداز.',
     styleCue: 'Calm, logical everyday speech',
   },
   {
     lineId: 'tut_03b_west_won',
     topicLabel: 'نوبت برنده',
     displayText: 'فرهاد با آس خشت برد. هر کی دست رو ببره دور بعد رو شروع می‌کنه.',
-    spokenText: 'فرهاد با آسِ خشت برد. هر کی دست رو ببره، دورِ بعد رو خودش شروع می‌کنه.',
+    spokenText: 'فَرهاد با آسِ خِشت بُرد. هَر کی دَست رو بِبَره، دورِ بَعد رو خودِش شُروع می‌کنه.',
     styleCue: 'Calm, matter-of-fact everyday speech',
   },
 
@@ -372,14 +391,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_04_trick3_follow',
     topicLabel: 'قانون هم‌خال',
     displayText: 'فرهاد گشنیز انداخت، وقتی داری مجبوری هم‌خال بدی؛ ۴ گشنیز رو بزن.',
-    spokenText: 'فرهاد گشنیز انداخت، وقتی از اون خال داری مجبوری هم‌خال بدی. چهارِ گشنیز رو بزن.',
+    spokenText: 'فَرهاد گِشنیز اَنداخت، وَقتی اَز اون خال داری مَجبوری هَم‌خال بِدی. چَهارِ گِشنیز رو بِزَن.',
     styleCue: 'Calm, clear, unhurried conversational tone',
   },
   {
     lineId: 'tut_wrong_trick3',
     topicLabel: 'اجبار هم‌خال',
     displayText: 'چون گشنیز داری قانون فقط اجازه میده ۴ گشنیز بدی.',
-    spokenText: 'چون گشنیز داری، قانون فقط اجازه میده چهارِ گشنیز رو بدی.',
+    spokenText: 'چون گِشنیز داری، قانون فَقَط اِجازه میده چَهارِ گِشنیز رو بِدی.',
     styleCue: 'Calm, logical everyday tone',
   },
 
@@ -388,22 +407,29 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_05a_void_clubs',
     topicLabel: 'بُریدن با حکم',
     displayText: 'دیگه گشنیز نداری، الان می‌تونی با کارتِ حکم بِبُری.',
-    spokenText: 'خب، دیگه گشنیز نداری، الان می‌تونی با کارتِ حکم بِبُری.',
+    spokenText: 'خُب، دیگه گِشنیز نَداری، اَلآن می‌تونی با کارتِ حُکم بِبُری.',
     styleCue: 'Warm, relaxed, mildly pleased everyday tone',
   },
   {
     lineId: 'tut_05b_cut_hearts3',
     topicLabel: '۳ دل رو بکش',
     displayText: '۳ دل رو بکش وسط تا شاه گشنیز فرهاد رو بزنیم.',
-    spokenText: 'سهِ دل رو بکش وسط تا شاهِ گشنیزِ فرهاد رو بزنیم.',
+    spokenText: 'سِه‌یِ دِل رو بِکِش وَسَط تا شاهِ گِشنیزِ فَرهاد رو بِزَنیم.',
     styleCue: 'Relaxed, natural, quietly confident everyday tone',
   },
   {
     lineId: 'tut_wrong_trick4',
     topicLabel: 'با حکم بِبُر',
-    displayText: 'حکم ما دل هست، ۳ دل رو بنداز تا دست رو ازش بگیریم.',
-    spokenText: 'حکمِ ما دله، سهِ دل رو بنداز تا دست رو ازش بگیریم.',
+    displayText: 'این خال حکم نیست؛ با ۳ دل بِبُر تا دست رو بگیریم.',
+    spokenText: 'این خال حُکم نیست، با سِه‌یِ دِل بِبُر تا دَست رو بِگیریم.',
     styleCue: 'Calm, logical everyday tone',
+  },
+  {
+    lineId: 'tut_wrong_trick4_high_heart',
+    topicLabel: 'دل کوچیک‌تر',
+    displayText: 'این دل بالاست؛ ۳ دل کوچیک‌تر رو بنداز تا دل‌های بزرگت حفظ شه.',
+    spokenText: 'این دِل بالاست، سِه‌یِ دِلِ کوچیک‌تَر رو بِنداز تا دِل‌هایِ بُزُرگِت حِفظ بِشه.',
+    styleCue: 'Calm, logical, smart coaching tone',
   },
 
   // --- Trick 5 (Pulling Trump — Ace of Hearts) ---
@@ -411,14 +437,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_06_trick5_pull_ace',
     topicLabel: 'حکم کشیدن',
     displayText: 'عجب برشی. حالا آس دل رو بکش وسط تا حکم‌های حریف تموم شه.',
-    spokenText: 'خوب بُریدی. حالا آسِ دل رو بکش وسط تا حکم‌های حریف تموم بشه.',
+    spokenText: 'خوب بُریدی. حالا آسِ دِل رو بِکِش وَسَط تا حُکم‌هایِ حَریف تَموم بِشه.',
     styleCue: 'Warm, calm, natural conversational tone',
   },
   {
     lineId: 'tut_wrong_trick5',
     topicLabel: 'آس دل',
     displayText: 'با آس دل حکم‌های حریف رو می‌کشیم بیرون، همونو بنداز.',
-    spokenText: 'با آسِ دل حکم‌های حریف رو می‌کشیم بیرون، همونو بنداز.',
+    spokenText: 'با آسِ دِل حُکم‌هایِ حَریف رو می‌کِشیم بیرون، هَمونو بِنداز.',
     styleCue: 'Calm, logical everyday tone',
   },
 
@@ -427,14 +453,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_07_trick6_pull_king',
     topicLabel: 'ادامه حکم کشیدن',
     displayText: 'عالی، یه حکم دیگه هم بکشیم؛ شاه دل رو بزن.',
-    spokenText: 'عالی، یه حکمِ دیگه هم بکشیم، شاهِ دل رو بزن.',
+    spokenText: 'عالی، یِه حُکمِ دیگه هَم بِکِشیم، شاهِ دِل رو بِزَن.',
     styleCue: 'Relaxed, confident everyday tone',
   },
   {
     lineId: 'tut_wrong_trick6',
     topicLabel: 'شاه دل',
     displayText: 'الان شاه دل بهترین کارته، همونو بنداز وسط.',
-    spokenText: 'الان شاهِ دل بهترین کارته، همونو بنداز وسط.',
+    spokenText: 'اَلآن شاهِ دِل بِهتَرین کارتِه، هَمونو بِنداز وَسَط.',
     styleCue: 'Calm, logical everyday tone',
   },
 
@@ -443,14 +469,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_08_trick7_pass_partner',
     topicLabel: 'همکاری با یار',
     displayText: '۷ پیک رو بنداز، من شاه پیک دارم و دست رو می‌گیرم.',
-    spokenText: 'هفتِ پیک رو بنداز، من شاهِ پیک دارم، دست رو برات می‌گیرم.',
+    spokenText: 'هَفتِ پیک رو بِنداز، مَن شاهِ پیک دارَم، دَست رو بَرات می‌گیرَم.',
     styleCue: 'Warm, relaxed, reassuring everyday tone',
   },
   {
     lineId: 'tut_wrong_trick7',
     topicLabel: '۷ پیک',
     displayText: '۷ پیک رو بده تا من با شاه پیک دست رو جمع کنم.',
-    spokenText: 'هفتِ پیک رو بده تا من با شاهِ پیک دست رو جمع کنم.',
+    spokenText: 'هَفتِ پیک رو بِده تا مَن با شاهِ پیک دَست رو جَمع کُنَم.',
     styleCue: 'Calm, logical everyday tone',
   },
 
@@ -459,14 +485,14 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_09_trick8_duck',
     topicLabel: 'رد کردن کارت کوچک',
     displayText: 'بی‌بی خشت من برنده‌ست، کارت بالا نده؛ ۲ خشت رو رد کن.',
-    spokenText: 'بی‌بیِ خشتِ من برنده‌ست، کارتِ بالا نسوزون، دوِ خشت رو رد کن.',
+    spokenText: 'بی‌بی‌یِ خِشتِ مَن بَرَنده‌ست، کارتِ بالا نَسوزون، دویِ خِشت رو رَد کُن.',
     styleCue: 'Calm, smart, conversational everyday tone',
   },
   {
     lineId: 'tut_wrong_trick8',
     topicLabel: '۲ خشت',
     displayText: 'دست مال تیم ماست، ۲ خشت کوچیک‌ترت رو بده.',
-    spokenText: 'دست مالِ تیمِ ماست، دوِ خشتِ کوچیک‌ترت رو بده.',
+    spokenText: 'دَست مالِ تیمِ ماست، دویِ خِشتِ کوچیک‌تَرِت رو بِده.',
     styleCue: 'Calm, logical everyday tone',
   },
 
@@ -474,15 +500,15 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
   {
     lineId: 'tut_10_trick9_finish',
     topicLabel: 'امتیاز هفتم',
-    displayText: '۶ تا گرفتیم، فقط یکی مونده؛ با بی‌بی دل ببُر و تمومش کن.',
-    spokenText: 'شش تا گرفتیم، فقط یکی دیگه مونده. با بی‌بیِ دل ببُر و بازی رو تموم کن.',
+    displayText: '۶ تا گرفتیم، فقط یکی مونده؛ با بی‌بی دل بِبُر و تمومش کن.',
+    spokenText: 'شِش‌تا گِرِفتیم، فَقَط یِکی دیگه مونده. با بی‌بی‌یِ دِل بِبُر و بازی رو تَموم کُن.',
     styleCue: 'Warm, gently upbeat, natural everyday tone',
   },
   {
     lineId: 'tut_wrong_trick9',
     topicLabel: 'بی‌بی دل',
-    displayText: 'با بی‌بی دل ببُر تا امتیاز هفتم رو بگیریم.',
-    spokenText: 'با بی‌بیِ دل ببُر تا امتیازِ هفتم رو بگیریم.',
+    displayText: 'با بی‌بی دل بِبُر تا امتیاز هفتم رو بگیریم.',
+    spokenText: 'با بی‌بی‌یِ دِل بِبُر تا اِمتیازِ هَفتُم رو بِگیریم.',
     styleCue: 'Calm, encouraging everyday tone',
   },
 
@@ -491,7 +517,7 @@ export const TUTORIAL_COACH_LINES: readonly CoachLineSpec[] = [
     lineId: 'tut_11_victory',
     topicLabel: 'بردیم',
     displayText: 'دمت گرم، ۷ بر ۲ بردیم! برد ۷ به ۰ می‌شه «کُت» و ۲ امتیاز داره.',
-    spokenText: 'دمت گرم، هفت به دو بردیم. دیگه حکم رو کامل بلدی. یادت باشه اگه هفت به صفر ببری می‌شه کُت و دو امتیاز داره.',
+    spokenText: 'دَمِت گَرم، هَفت بِه دو بُردیم. دیگه حُکم رو کامِل بَلَدی. یادِت باشه اَگه هَفت بِه صِفر بِبَری می‌شه کُت و دو اِمتیاز داره.',
     styleCue: 'Warm, genuinely pleased, relaxed friendly congratulations',
   },
 ];
@@ -563,6 +589,7 @@ export const TUTORIAL_SCRIPTED_TRICKS: readonly ScriptedTrickSpec[] = [
     lessonTitle: 'بُریدن با حکم',
     promptLineIds: ['tut_05a_void_clubs', 'tut_05b_cut_hearts3'],
     wrongStrike1LineId: 'tut_wrong_trick4',
+    wrongStrike1SameSuitLineId: 'tut_wrong_trick4_high_heart',
     pointerMode: 'drag-card',
     actionHint: '۳ دل رو بکش وسط',
   },
@@ -651,6 +678,7 @@ export const TUTORIAL_SCRIPTED_TRICKS: readonly ScriptedTrickSpec[] = [
 /** Ordered list of primary line IDs for gentle 1-step-ahead lazy prefetching */
 export const TUTORIAL_PREFETCH_ORDER: readonly string[] = [
   'intro_01_hi',
+  'intro_02_partner',
   'intro_02_goal',
   'intro_03_hakem_rotate',
   'intro_04_hakem_win',
@@ -672,6 +700,10 @@ export const TUTORIAL_PREFETCH_ORDER: readonly string[] = [
   'tut_10_trick9_finish',
   'tut_11_victory',
 ];
+
+/** Complete ordered list of every bundled static tutorial MP3 clip */
+export const TUTORIAL_ALL_AUDIO_LINE_IDS: readonly string[] =
+  TUTORIAL_COACH_LINES.map((line) => line.lineId);
 
 export const TUTORIAL_MASTERY_SKILLS: readonly {
   readonly title: string;

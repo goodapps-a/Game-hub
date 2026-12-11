@@ -18,6 +18,7 @@ import {
   computeDeckLifecycleStatus,
   deckRuntime,
   defaultDeckStorageManager,
+  useDeckRuntimeState,
 } from '../../decks';
 import { ServerInventoryState } from '../../items/itemTypes';
 import { toPersianDigits } from '../../theme/tokens';
@@ -162,18 +163,30 @@ export const DeckCatalogSection: React.FC<DeckCatalogSectionProps> = ({
     };
   }, [refreshInstalled]);
 
+  const runtimeState = useDeckRuntimeState();
+
+  useEffect(() => {
+    void refreshInstalled();
+  }, [refreshInstalled, runtimeState.deckId]);
+
   const ownedSet = useMemo(() => new Set(ownedItemIds), [ownedItemIds]);
 
   const getStatusForEntry = useCallback(
     (entry: DeckCatalogEntry): DeckLifecycleStatus => {
       const rec = installedMap[entry.id];
+      const isAutoDownloadingEquipped =
+        entry.id !== EYVAN_CLASSIC_DECK_ID &&
+        equippedDeckId === entry.id &&
+        !rec?.complete &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
       return computeDeckLifecycleStatus({
         entry,
         equippedDeckId,
         ownedDeckIds: ownedSet,
         installedVersion: rec?.installedVersion ?? null,
         installComplete: Boolean(rec?.complete),
-        downloadingDeckId: downloadingId,
+        downloadingDeckId:
+          downloadingId ?? (isAutoDownloadingEquipped ? entry.id : null),
       });
     },
     [downloadingId, equippedDeckId, installedMap, ownedSet]
@@ -241,13 +254,13 @@ export const DeckCatalogSection: React.FC<DeckCatalogSectionProps> = ({
       setErrorBanner(null);
       setBusyDeckId(deckId);
       try {
-        const res = await deckRuntime.activateDeck(deckId);
+        const res = await deckRuntime.activateOrAutoInstallDeck(deckId);
+        await refreshInstalled();
         if (res.fallbackUsed && deckId !== EYVAN_CLASSIC_DECK_ID) {
-          await refreshInstalled();
           setErrorBanner({
             deckId,
             message:
-              'فایل‌های این مجموعه کامل نیست یا حذف شده است؛ مجموعه پیش‌فرض ایوان فعال ماند.',
+              'دریافت فایل‌های این مجموعه ناموفق بود؛ لطفاً اتصال اینترنت را بررسی کنید.',
           });
           await onSelectDeck(EYVAN_CLASSIC_DECK_ID);
           return;

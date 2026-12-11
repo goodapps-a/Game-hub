@@ -97,12 +97,15 @@ class HokmSoundEngine {
 
   /**
    * Prefetch game SFX bytes when entering the Hokm table.
+   * Returns a Promise that resolves once all SFX files are fetched into memory.
    */
-  public prefetchRaw(): void {
-    if (typeof window === 'undefined') return;
-    (Object.keys(SFX_URLS) as SfxKey[]).forEach((key) => {
-      void this.fetchRaw(key);
-    });
+  public prefetchRaw(): Promise<void> {
+    if (typeof window === 'undefined') return Promise.resolve();
+    return Promise.all(
+      (Object.keys(SFX_URLS) as SfxKey[]).map((key) =>
+        this.fetchRaw(key).catch(() => null)
+      )
+    ).then(() => undefined);
   }
 
   private async fetchRaw(key: SfxKey): Promise<ArrayBuffer | null> {

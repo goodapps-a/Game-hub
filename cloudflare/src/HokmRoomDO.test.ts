@@ -2252,14 +2252,14 @@ describe('Cloudflare HokmRoomDO + Worker + D1 Reliability Suite', () => {
         assert.equal(byName.get('cf_alpha')?.bannerCode, 'royal');
 
         // cf_beta (D1 failure): safe default appearance, forged body.appearance rejected!
-        assert.equal(byName.get('cf_beta')?.deckId, 'eyvan-classic');
+        assert.equal(byName.get('cf_beta')?.deckId, 'public-domain-cc0');
         assert.equal(byName.get('cf_beta')?.cardBackId, 'cb-shamsa');
         assert.equal(byName.get('cf_beta')?.avatarFrameId, null);
         assert.equal(byName.get('cf_beta')?.badgeId, null);
         assert.equal(byName.get('cf_beta')?.bannerCode, 'royal');
 
         // cf_guest1: restricted to default-owned guest appearance!
-        assert.equal(byName.get('cf_guest1')?.deckId, 'eyvan-classic');
+        assert.equal(byName.get('cf_guest1')?.deckId, 'public-domain-cc0');
         assert.equal(byName.get('cf_guest1')?.cardBackId, 'cb-shamsa');
         assert.equal(byName.get('cf_guest1')?.avatarFrameId, null);
         assert.equal(byName.get('cf_guest1')?.badgeId, null);

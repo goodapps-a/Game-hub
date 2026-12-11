@@ -172,21 +172,54 @@ function getCourtArtwork(rank: 'J' | 'Q' | 'K', suit: Suit): {
     : { src: CARD_ART_ASSETS.jackClubs };
 }
 
-let cardArtPreloaded = false;
+let cardArtPreloadPromise: Promise<void> | null = null;
 const decodedCardArtCache: HTMLImageElement[] = [];
 
-export function preloadCardArtwork(): void {
-  if (cardArtPreloaded || typeof window === 'undefined') return;
-  cardArtPreloaded = true;
-  Object.values(CARD_ART_ASSETS).forEach((url) => {
-    const img = new Image();
-    img.decoding = 'sync';
-    img.src = url;
-    decodedCardArtCache.push(img);
-    if (typeof img.decode === 'function') {
-      img.decode().catch(() => {});
-    }
-  });
+export function preloadCardArtwork(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (cardArtPreloadPromise) return cardArtPreloadPromise;
+
+  const urls = Object.values(CARD_ART_ASSETS);
+  cardArtPreloadPromise = Promise.all(
+    urls.map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.decoding = 'sync';
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          const fallbackTimer = window.setTimeout(finish, 6000);
+          img.onload = () => {
+            window.clearTimeout(fallbackTimer);
+            if (typeof img.decode === 'function') {
+              img.decode().catch(() => {}).finally(finish);
+            } else {
+              finish();
+            }
+          };
+          img.onerror = () => {
+            window.clearTimeout(fallbackTimer);
+            finish();
+          };
+          img.src = url;
+          decodedCardArtCache.push(img);
+          if (img.complete) {
+            window.clearTimeout(fallbackTimer);
+            if (typeof img.decode === 'function') {
+              img.decode().catch(() => {}).finally(finish);
+            } else {
+              finish();
+            }
+          }
+        })
+    )
+  ).then(() => undefined);
+
+  return cardArtPreloadPromise;
 }
 
 interface PlayingCardProps {

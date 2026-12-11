@@ -165,17 +165,18 @@ async function createItemsTestHarness(prefix: string, shopTestMode: boolean) {
 }
 
 describe('Universal Items, Ownership, Multi-Deck Concurrency, Test Mode & PWA', () => {
-  it('1. Ownership & Security: zero starting balance, server-authoritative claim/equip/unequip, idempotency, and owner_only privacy', async () => {
+  it('1. Ownership & Security: 1000 starting coins, default Classic Global deck, server-authoritative claim/equip/unequip, idempotency, and owner_only privacy', async () => {
     const guest = createInitialGuestProfile('dark');
-    assert.equal(guest.coins, 0);
+    assert.equal(guest.coins, 1000);
     assert.equal(guest.gems, 0);
+    assert.equal(guest.equippedDeckId, 'public-domain-cc0');
 
     const h = await createItemsTestHarness('eyvan-items-sec-', true);
     try {
       const alice = await h.registerAndVerify('AliceDeck', 'alice.deck@example.com');
       const bob = await h.registerAndVerify('BobDeck', 'bob.deck@example.com');
 
-      // Initial server wallet is strictly 0 coins & 0 gems
+      // Initial server wallet is strictly 1000 coins & 0 gems, with Classic Global default deck
       const invRes0 = await fetch(`${h.baseUrl}/api/inventory`, {
         headers: { Cookie: alice.cookie },
       });
@@ -187,9 +188,11 @@ describe('Universal Items, Ownership, Multi-Deck Concurrency, Test Mode & PWA', 
         equippedSlots: Record<string, string>;
       };
       assert.equal(invRes0.status, 200);
-      assert.equal(inv0.coins, 0);
+      assert.equal(inv0.coins, 1000);
       assert.equal(inv0.gems, 0);
       assert.ok(inv0.ownedItemIds.includes('deck-eyvan-classic'));
+      assert.ok(inv0.ownedItemIds.includes('deck-public-domain-cc0'));
+      assert.equal(inv0.equippedSlots.card_deck, 'deck-public-domain-cc0');
       assert.ok(inv0.ownedItemIds.includes('tt-traditional'));
 
       // Unowned equip is rejected (403)
@@ -229,7 +232,7 @@ describe('Universal Items, Ownership, Multi-Deck Concurrency, Test Mode & PWA', 
       assert.equal(chestClaim1.status, 200);
       assert.equal(c1Json.effectivePrice, 0);
       assert.equal(c1Json.grantedCoins, 5000);
-      assert.equal(c1Json.inventory.coins, 5000);
+      assert.equal(c1Json.inventory.coins, 6000);
 
       const chestClaim2 = await fetch(`${h.baseUrl}/api/shop/claim`, {
         method: 'POST',
@@ -249,7 +252,7 @@ describe('Universal Items, Ownership, Multi-Deck Concurrency, Test Mode & PWA', 
         inventory: { coins: number };
       };
       assert.equal(c2Json.deduplicated, true);
-      assert.equal(c2Json.inventory.coins, 5000);
+      assert.equal(c2Json.inventory.coins, 6000);
 
       // Claim & equip BOTH owner_only (table_skin) and public_profile/gameplay items
       for (const [itemId, slot] of [

@@ -7,14 +7,14 @@ import {
 } from './itemTypes';
 
 export const DEFAULT_EQUIPPED_SLOTS: Readonly<EquippedSlotsMap> = {
-  card_deck: 'deck-eyvan-classic',
+  card_deck: 'deck-public-domain-cc0',
   card_back: 'cb-shamsa',
   table_skin: 'tt-traditional',
   banner: 'af-banner-royal',
 };
 
 export const SLOT_FALLBACK_ITEMS: Readonly<Partial<Record<ItemSlot, string>>> = {
-  card_deck: 'deck-eyvan-classic',
+  card_deck: 'deck-public-domain-cc0',
   card_back: 'cb-shamsa',
   table_skin: 'tt-traditional',
   banner: 'af-banner-royal',
@@ -44,7 +44,7 @@ export const BASE_UNIVERSAL_ITEMS: readonly UniversalItemDefinition[] = [
     gameId: 'hokm',
     deckId: 'eyvan-classic',
     name: 'ایوان کلاسیک (اصیل)',
-    subtitle: 'مجموعه پیش‌فرض و همیشه آماده آفلاین',
+    subtitle: 'مجموعه اصیل و همیشه آماده آفلاین',
     description:
       'مجموعه استاندارد و سبک ایوان با کارت‌های چهره حکاکی‌شده و پشت کارت شمسه و گره‌چینی لاجوردی.',
     price: 0,
@@ -52,7 +52,7 @@ export const BASE_UNIVERSAL_ITEMS: readonly UniversalItemDefinition[] = [
     rarity: 'common',
     palette: ['#13294B', '#148A8A', '#D6B46A'],
     motif: 'shamsa',
-    badge: 'پیش‌فرض',
+    badge: 'داخلی · آفلاین',
     isDefaultOwned: true,
     isEquippable: true,
     isClaimable: true,
@@ -77,14 +77,14 @@ export const BASE_UNIVERSAL_ITEMS: readonly UniversalItemDefinition[] = [
     name: 'کلاسیک جهانی (CC0)',
     subtitle: 'طراحی مصور بین‌المللی · ۵۲ برگ کامل + پشت آبی کلاسیک',
     description:
-      'دست ورق کلاسیک بین‌المللی با کارت‌های چهره مصور، خال‌های برداری تیز و پشت کارت توری آبی. پس از یک‌بار دریافت، به‌صورت کامل آفلاین در حافظه دستگاه ذخیره می‌شود.',
+      'دست ورق کلاسیک بین‌المللی با کارت‌های چهره مصور، خال‌های برداری تیز و پشت کارت توری آبی. به‌صورت خودکار دریافت و به‌طور کامل آفلاین در حافظه دستگاه ذخیره می‌شود.',
     price: 0,
     currency: 'coins',
     rarity: 'rare',
     palette: ['#13294B', '#19A2A2', '#F3D179'],
     motif: 'kashi',
-    badge: 'رایگان · ۵۲ برگ',
-    isDefaultOwned: false,
+    badge: 'پیش‌فرض · ۵۲ برگ',
+    isDefaultOwned: true,
     isEquippable: true,
     isClaimable: true,
     visualMeta: {
@@ -1120,8 +1120,8 @@ export function buildPublicAppearanceFromSlots(
 
   const deckDef =
     resolveVerifiedSlotItem('card_deck', equippedSlots.card_deck) ??
-    BASE_ITEM_BY_ID.get('deck-eyvan-classic');
-  const deckItemId = deckDef?.id ?? 'deck-eyvan-classic';
+    BASE_ITEM_BY_ID.get('deck-public-domain-cc0');
+  const deckItemId = deckDef?.id ?? 'deck-public-domain-cc0';
   const deckId = deckDef?.deckId ?? extractDeckIdFromItemId(deckItemId);
 
   const cardBackDef =
@@ -1141,7 +1141,7 @@ export function buildPublicAppearanceFromSlots(
     avatarFrameId: frameDef?.id ?? null,
     badgeId: badgeDef?.id ?? null,
     nameplateId: nameplateDef?.id ?? null,
-    deckId: deckId || 'eyvan-classic',
+    deckId: deckId || 'public-domain-cc0',
     cardBackId: cardBackDef?.id ?? 'cb-shamsa',
     gameEffectId: effectDef?.id ?? null,
   };

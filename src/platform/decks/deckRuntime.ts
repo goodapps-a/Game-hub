@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { EYVAN_CLASSIC_DECK_MANIFEST } from './deckCatalog';
+import { DeckRegistry, EYVAN_CLASSIC_DECK_MANIFEST } from './deckCatalog';
 import {
   DeckStorageManager,
   defaultDeckStorageManager,
 } from './deckStorage';
 import {
   CardAssetKey,
+  DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   DeckManifest,
   EYVAN_CLASSIC_DECK_ID,
 } from './types';
@@ -62,6 +63,7 @@ export class DeckRuntimeManager {
       prepareMs: number;
     }>
   >();
+  private inflightAutoInstalls = new Map<string, Promise<boolean>>();
   private pendingRevokeTimers = new Map<string, number>();
   private metrics = {
     totalCreatedBlobUrls: 0,
@@ -454,14 +456,74 @@ export class DeckRuntimeManager {
   }
 
   /**
-   * Ensures a deck is ready before entering gameplay.
+   * Automatically fetches the catalog entry and installs an external deck into IndexedDB
+   * without requiring a manual download button click. Deduplicates concurrent calls per deck.
+   */
+  async autoInstallDeck(deckId: string): Promise<boolean> {
+    if (!deckId || deckId === EYVAN_CLASSIC_DECK_ID) {
+      return true;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
+    const existing = this.inflightAutoInstalls.get(deckId);
+    if (existing) {
+      return existing;
+    }
+
+    const job = (async () => {
+      try {
+        let entry = DeckRegistry.getCatalogEntry(deckId);
+        if (!entry) {
+          await DeckRegistry.fetchCatalog();
+          entry = DeckRegistry.getCatalogEntry(deckId);
+        }
+        if (!entry) {
+          return false;
+        }
+        await this.storage.installOrUpdateDeck({ entry });
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => {
+      this.inflightAutoInstalls.delete(deckId);
+    });
+
+    this.inflightAutoInstalls.set(deckId, job);
+    return job;
+  }
+
+  /**
+   * Activates a deck from local IndexedDB; if not yet downloaded, automatically downloads
+   * and installs it first, then activates it seamlessly.
+   */
+  async activateOrAutoInstallDeck(deckId: string): Promise<{
+    activatedDeckId: string;
+    fallbackUsed: boolean;
+    prepareMs: number;
+  }> {
+    const first = await this.activateDeck(deckId);
+    if (!first.fallbackUsed || !deckId || deckId === EYVAN_CLASSIC_DECK_ID) {
+      return first;
+    }
+    const installed = await this.autoInstallDeck(deckId);
+    if (!installed) {
+      return first;
+    }
+    return this.activateDeck(deckId);
+  }
+
+  /**
+   * Ensures a deck is ready before entering gameplay, automatically downloading
+   * the default/equipped external deck into IndexedDB when not yet cached locally.
    */
   async ensureDeckReady(deckId?: string): Promise<void> {
-    const target = deckId ?? this.state.deckId ?? EYVAN_CLASSIC_DECK_ID;
+    const target = deckId ?? this.state.deckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID;
     if (this.state.deckId === target && this.state.isReady) {
       return;
     }
-    await this.activateDeck(target);
+    await this.activateOrAutoInstallDeck(target);
   }
 
   /**

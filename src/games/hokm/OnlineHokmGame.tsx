@@ -29,6 +29,7 @@ import { OnlineLobby, getAvatarSrcByCode } from './components/OnlineLobby';
 import { hokmSound } from './audio/soundEffects';
 import { preloadCardArtwork } from './components/PlayingCard';
 import {
+  DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   DeckRegistry,
   EYVAN_CLASSIC_DECK_ID,
   deckRuntime,
@@ -72,7 +73,7 @@ export const OnlineHokmGame: React.FC<OnlineHokmGameProps> = ({
   username,
   avatarCode,
   tableSkinId = 'tt-traditional',
-  deckId = EYVAN_CLASSIC_DECK_ID,
+  deckId = DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
   ownedItemIds,

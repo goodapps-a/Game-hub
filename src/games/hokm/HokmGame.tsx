@@ -24,7 +24,7 @@ import { pickRandomSeat } from './engine/turns';
 import { hokmSound } from './audio/soundEffects';
 import { preloadCardArtwork } from './components/PlayingCard';
 import {
-  EYVAN_CLASSIC_DECK_ID,
+  DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   deckRuntime,
 } from '../../platform/decks';
 import type { EquippedSlotsMap } from '../../platform/items/itemTypes';
@@ -62,7 +62,7 @@ export const HokmGame: React.FC<HokmGameProps> = ({
   playerName,
   playerAvatarSrc,
   tableSkinId = 'tt-traditional',
-  deckId = EYVAN_CLASSIC_DECK_ID,
+  deckId = DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
   ownedItemIds,

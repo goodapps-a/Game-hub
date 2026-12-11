@@ -544,8 +544,9 @@ describe('Stage B — Database Migrations, Cleanup Safety & Demo Data Separation
 
     const guest = createInitialGuestProfile('dark');
     assert.equal(guest.username, 'guest_player');
-    assert.equal(guest.coins, 0);
+    assert.equal(guest.coins, 1000);
     assert.equal(guest.gems, 0);
+    assert.equal(guest.equippedDeckId, 'public-domain-cc0');
     assert.equal(guest.stats.gamesPlayed, 0);
     assert.equal(guest.stats.wins, 0);
     assert.equal(guest.stats.losses, 0);

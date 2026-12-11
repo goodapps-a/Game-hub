@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { SHOP_SECTIONS } from '../data/shopCatalog';
-import { EYVAN_CLASSIC_DECK_ID } from '../decks';
+import { DEFAULT_GLOBAL_CLASSIC_DECK_ID } from '../decks';
 import {
   ClientUniversalItem,
   buildUnifiedUniversalCatalog,
@@ -88,7 +88,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   equippedSlots,
   equippedTableSkinId = 'tt-traditional',
   equippedBannerCode = 'royal',
-  equippedDeckId = EYVAN_CLASSIC_DECK_ID,
+  equippedDeckId = DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   shopTestMode = false,
   shopNotice = null,
   onPurchaseItem,

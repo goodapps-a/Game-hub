@@ -1,5 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useTransform,
+} from 'motion/react';
 import { AlertTriangle, Crown, Wifi, WifiOff } from 'lucide-react';
 import {
   Card,
@@ -79,6 +85,8 @@ export interface HokmTutorialTableConfig {
   /** Allowed trump suit during CHOOSING_TRUMP (dims others and fires nudge on wrong tap) */
   readonly allowedTrumpSuit?: Suit | null;
   readonly onWrongTrumpAttempt?: (suit: Suit) => void;
+  /** Locks trump selection clicks & tap reactions while Coach Parvin is speaking */
+  readonly trumpInteractionLocked?: boolean;
   /** Exact card ID highlighted & unlocked for the player's current tutorial step */
   readonly highlightCardId?: string | null;
   /** Fires when the player taps a non-target card during their tutorial turn */
@@ -87,6 +95,8 @@ export interface HokmTutorialTableConfig {
   readonly onCardDragActiveChange?: (active: boolean) => void;
   /** Anchored comment bubble rendered directly below North (Coach Parvin) with 0px layout shift */
   readonly northCoachSlot?: React.ReactNode;
+  /** Audio-reactive speaking ring / partner aura rendered directly around North's circular avatar */
+  readonly northAvatarRing?: React.ReactNode;
   /** Hide optional items/reaction side menus during tutorial to keep focus clean */
   readonly hideInGameMenus?: boolean;
   /** Hide default HandResultModal so tutorial can render its own victory celebration */
@@ -187,11 +197,14 @@ const SeatProfile: React.FC<{
   showOnlineDot?: boolean;
   isTurn: boolean;
   isHakem: boolean;
+  hideCrown?: boolean;
+  crownLandedFromFlight?: boolean;
   hakemKey?: string;
   reducedMotion?: boolean;
   connected?: boolean;
   disconnectRemainingSec?: number | null;
   appearance?: SeatPublicAppearance;
+  avatarRingSlot?: React.ReactNode;
 }> = ({
   seat,
   displayName,
@@ -202,11 +215,14 @@ const SeatProfile: React.FC<{
   showOnlineDot = false,
   isTurn,
   isHakem,
+  hideCrown = false,
+  crownLandedFromFlight = false,
   hakemKey = '1',
   reducedMotion = false,
   connected = true,
   disconnectRemainingSec = null,
   appearance,
+  avatarRingSlot,
 }) => {
   const frameVisual = appearance?.avatarFrameId
     ? getAvatarFrameVisual(appearance.avatarFrameId)
@@ -257,6 +273,7 @@ const SeatProfile: React.FC<{
     >
       {/* Enlarged Circular Avatar Medallion (zero layout-shift scale during dealing) */}
       <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0">
+        {avatarRingSlot}
         {isTurn && connected && (
           <span
             className="absolute -inset-2 rounded-full bg-[#F3D179]/34 blur-[7px] animate-pulse pointer-events-none"
@@ -299,38 +316,51 @@ const SeatProfile: React.FC<{
           />
         )}
 
+        {/* Exact Crown Perch Anchor (always mounted so morphing flights measure exact coordinates) */}
+        <span
+          data-crown-anchor={seat}
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 w-8 h-8 sm:w-9 sm:h-9"
+        />
+
         {/* Eye-Catching Gleaming Golden Hakem Crown perched cleanly on top rim */}
-        {isHakem && (
+        {isHakem && !hideCrown && (
           <motion.span
             key={`hakem-crown-${seat}-${hakemKey}`}
             data-testid={`hakem-crown-${seat}`}
             initial={
-              reducedMotion
+              reducedMotion || crownLandedFromFlight
                 ? false
                 : { scale: 0.45, y: -12, rotate: -18, opacity: 0 }
             }
             animate={{ scale: 1, y: 0, rotate: 0, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+            transition={
+              crownLandedFromFlight
+                ? { duration: 0.01 }
+                : { type: 'spring', stiffness: 360, damping: 18 }
+            }
             className="absolute -top-4 left-1/2 -translate-x-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-b from-[#295A4B] via-[#13332B] to-[#081A16] border-2 border-[#FEF08A] flex items-center justify-center shadow-[0_3px_16px_rgba(0,0,0,0.72),0_0_22px_rgba(253,224,71,0.82)]"
             aria-label="حاکم"
           >
-            {/* Entrance Golden Sunburst Flare so everyone immediately notices the Hakem */}
+            {/* Subtle Golden Settle Halo on flight landing / Full Sunburst on fresh match start */}
             {!reducedMotion && (
               <>
                 <motion.span
                   aria-hidden="true"
-                  initial={{ scale: 0.6, opacity: 1 }}
-                  animate={{ scale: 2.9, opacity: 0 }}
-                  transition={{ duration: 0.95, ease: 'easeOut' }}
-                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#FEF08A] shadow-[0_0_24px_rgba(253,224,71,0.95)]"
+                  initial={{ scale: crownLandedFromFlight ? 1 : 0.65, opacity: crownLandedFromFlight ? 0.65 : 0.95 }}
+                  animate={{ scale: crownLandedFromFlight ? 1.85 : 2.5, opacity: 0 }}
+                  transition={{ duration: crownLandedFromFlight ? 0.55 : 0.85, ease: 'easeOut' }}
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#FEF08A] shadow-[0_0_20px_rgba(253,224,71,0.85)]"
                 />
-                <motion.span
-                  aria-hidden="true"
-                  initial={{ scale: 0.5, opacity: 0.95 }}
-                  animate={{ scale: 2.3, opacity: 0 }}
-                  transition={{ duration: 0.72, ease: 'easeOut' }}
-                  className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.95)_0%,rgba(254,240,138,0.75)_45%,transparent_75%)]"
-                />
+                {!crownLandedFromFlight && (
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ scale: 0.55, opacity: 0.88 }}
+                    animate={{ scale: 2.1, opacity: 0 }}
+                    transition={{ duration: 0.65, ease: 'easeOut' }}
+                    className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.92)_0%,rgba(254,240,138,0.72)_45%,transparent_75%)]"
+                  />
+                )}
                 <motion.span
                   aria-hidden="true"
                   animate={{ opacity: [0.32, 0.82, 0.32], scale: [1, 1.24, 1] }}
@@ -384,6 +414,116 @@ const SeatProfile: React.FC<{
   );
 };
 
+interface FlyingHakemCrownFlight {
+  key: string;
+  fromSeat: Seat;
+  toSeat: Seat;
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  endX: number;
+  endY: number;
+  size: number;
+}
+
+/**
+ * Smoothly lifts the golden Hakem crown off the previous player's head, morphs through
+ * a graceful slow -> fast -> slow quadratic Bezier arc, and settles onto the next Hakem.
+ */
+const FlyingHakemCrown: React.FC<{
+  flight: FlyingHakemCrownFlight;
+  onLanded: () => void;
+}> = ({ flight, onLanded }) => {
+  const progress = useMotionValue(0);
+  const onLandedRef = useRef(onLanded);
+  onLandedRef.current = onLanded;
+
+  useLayoutEffect(() => {
+    progress.set(0);
+    const controls = animate(progress, 1, {
+      duration: 0.86,
+      ease: [0.65, 0, 0.35, 1],
+      onComplete: () => {
+        onLandedRef.current();
+      },
+    });
+    return () => {
+      controls.stop();
+    };
+  }, [flight.key, progress]);
+
+  const half = flight.size / 2;
+  const tiltSign = flight.endX >= flight.startX ? 1 : -1;
+
+  const x = useTransform(progress, (t) => {
+    const inv = 1 - t;
+    return (
+      inv * inv * flight.startX +
+      2 * inv * t * flight.ctrlX +
+      t * t * flight.endX -
+      half
+    );
+  });
+
+  const y = useTransform(progress, (t) => {
+    const inv = 1 - t;
+    return (
+      inv * inv * flight.startY +
+      2 * inv * t * flight.ctrlY +
+      t * t * flight.endY -
+      half
+    );
+  });
+
+  // Gentle swell + subtle aerodynamic morph at peak velocity, returning cleanly to 1:1 on landing
+  const scaleX = useTransform(progress, (t) => {
+    const bell = Math.sin(Math.PI * t);
+    return 1 + 0.44 * bell;
+  });
+
+  const scaleY = useTransform(progress, (t) => {
+    const bell = Math.sin(Math.PI * t);
+    return 1 + 0.36 * bell;
+  });
+
+  const rotate = useTransform(progress, (t) => {
+    return tiltSign * 16 * Math.sin(Math.PI * t);
+  });
+
+  const auraOpacity = useTransform(progress, (t) => {
+    return 0.28 + 0.72 * Math.sin(Math.PI * t);
+  });
+
+  const auraScale = useTransform(progress, (t) => {
+    return 1.1 + 0.85 * Math.sin(Math.PI * t);
+  });
+
+  return (
+    <motion.div
+      data-testid="flying-hakem-crown"
+      aria-hidden="true"
+      style={{
+        x,
+        y,
+        scaleX,
+        scaleY,
+        rotate,
+        width: flight.size,
+        height: flight.size,
+      }}
+      className="fixed top-0 left-0 z-[72] pointer-events-none flex items-center justify-center will-change-transform"
+    >
+      <motion.span
+        style={{ opacity: auraOpacity, scale: auraScale }}
+        className="pointer-events-none absolute -inset-2 rounded-full bg-[radial-gradient(circle,rgba(254,240,138,0.85)_0%,rgba(245,197,66,0.38)_48%,transparent_76%)] blur-[6px]"
+      />
+      <span className="relative z-10 w-full h-full rounded-full bg-gradient-to-b from-[#295A4B] via-[#13332B] to-[#081A16] border-2 border-[#FEF08A] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.62),0_0_28px_rgba(253,224,71,0.92)]">
+        <Crown className="relative z-10 w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#FEF08A] fill-[#F5C542] drop-shadow-[0_0_10px_rgba(253,224,71,0.95)]" />
+      </span>
+    </motion.div>
+  );
+};
 
 /**
  * Strictly face-down card backs for opponent & partner hands.
@@ -588,6 +728,7 @@ const RoyalScoreboard: React.FC<{
   activePipFlash: { team: TeamId; index: number } | null;
   pendingOrbPip: { team: TeamId; index: number } | null;
   activeScoreFlashTeam: TeamId | null;
+  scoreShineSeq: { myTeam: number; opponentTeam: number };
   hideTrumpUntilLanded: boolean;
   onRequestExit: () => void;
 }> = ({
@@ -600,9 +741,13 @@ const RoyalScoreboard: React.FC<{
   activePipFlash,
   pendingOrbPip,
   activeScoreFlashTeam,
+  scoreShineSeq,
   hideTrumpUntilLanded,
   onRequestExit,
 }) => {
+  const isMyShining = activeScoreFlashTeam === 'myTeam';
+  const isOppShining = activeScoreFlashTeam === 'opponentTeam';
+
   return (
     <div
       className="w-full max-w-[440px] sm:max-w-[560px] flex items-center justify-between gap-2 sm:gap-5 rounded-2xl px-3.5 sm:px-6 py-2 sm:py-2.5 bg-gradient-to-b from-[#0D2E27]/96 to-[#071A16]/96 border-[1.5px] border-[#D4AE58]/65 shadow-[0_8px_28px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(243,209,121,0.28)]"
@@ -641,27 +786,76 @@ const RoyalScoreboard: React.FC<{
           </div>
         </div>
 
-        {/* Big Main Number = Match Rounds Won (zero key-remount jitter) */}
-        <motion.div
-          ref={myScoreRef}
-          animate={
-            activeScoreFlashTeam === 'myTeam' && !reducedMotion
-              ? {
-                  scale: [1, 1.38, 1],
-                  boxShadow: [
-                    '0 0 0px 0px rgba(110,231,183,0)',
-                    '0 0 32px 8px rgba(110,231,183,0.92)',
-                    '0 0 0px 0px rgba(110,231,183,0)',
-                  ],
-                }
-              : { scale: 1, boxShadow: '0 0 0px 0px rgba(0,0,0,0)' }
-          }
-          transition={{ duration: 0.62, ease: [0.18, 1, 0.3, 1] }}
-          data-testid="match-score-myTeam"
-          className="min-w-[38px] sm:min-w-[48px] h-10 sm:h-12 rounded-xl bg-[#0F382E] border border-[#34D399]/60 flex items-center justify-center text-xl sm:text-2xl font-black text-[#FFFFFF] tabular-nums shadow-inner"
-        >
-          {toPersianDigits(state.matchScores.myTeam)}
-        </motion.div>
+        {/* Big Main Number = Match Rounds Won with jewel-like golden specular shine on increment */}
+        <div className="relative">
+          {isMyShining && !reducedMotion && (
+            <motion.span
+              key={`my-shine-ring-${scoreShineSeq.myTeam}`}
+              aria-hidden="true"
+              initial={{ scale: 0.9, opacity: 0.95 }}
+              animate={{ scale: 1.52, opacity: 0 }}
+              transition={{ duration: 0.82, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-none absolute -inset-1 rounded-2xl border-2 border-[#FEF08A] shadow-[0_0_26px_rgba(253,224,71,0.92),0_0_40px_rgba(52,211,153,0.68)]"
+            />
+          )}
+          <motion.div
+            ref={myScoreRef}
+            animate={
+              isMyShining && !reducedMotion
+                ? {
+                    scale: [1, 1.24, 1],
+                    borderColor: [
+                      'rgba(52,211,153,0.6)',
+                      'rgba(254,240,138,1)',
+                      'rgba(52,211,153,0.6)',
+                    ],
+                    boxShadow: [
+                      '0 0 0px 0px rgba(254,240,138,0)',
+                      '0 0 28px 6px rgba(254,240,138,0.88), inset 0 0 18px rgba(254,249,195,0.45)',
+                      '0 0 0px 0px rgba(254,240,138,0)',
+                    ],
+                  }
+                : {
+                    scale: 1,
+                    borderColor: 'rgba(52,211,153,0.6)',
+                    boxShadow: '0 0 0px 0px rgba(0,0,0,0)',
+                  }
+            }
+            transition={{ duration: 0.88, ease: [0.22, 1, 0.36, 1] }}
+            data-testid="match-score-myTeam"
+            data-shining={isMyShining ? 'true' : 'false'}
+            className="relative overflow-hidden min-w-[38px] sm:min-w-[48px] h-10 sm:h-12 rounded-xl bg-[#0F382E] border border-[#34D399]/60 flex items-center justify-center text-xl sm:text-2xl font-black text-[#FFFFFF] tabular-nums shadow-inner"
+          >
+            {isMyShining && !reducedMotion && (
+              <motion.span
+                key={`my-shine-sweep-${scoreShineSeq.myTeam}`}
+                aria-hidden="true"
+                initial={{ x: '-145%', opacity: 0.95 }}
+                animate={{ x: '165%', opacity: [0.4, 1, 0.95, 0] }}
+                transition={{ duration: 0.78, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 -left-2 w-[150%]"
+                style={{
+                  background:
+                    'linear-gradient(112deg, transparent 18%, rgba(255,255,255,0.28) 38%, rgba(254,249,195,0.96) 50%, rgba(167,243,208,0.45) 62%, transparent 82%)',
+                }}
+              />
+            )}
+            <motion.span
+              key={`my-digit-${state.matchScores.myTeam}`}
+              initial={isMyShining && !reducedMotion ? { scale: 1.32, color: '#FEF08A' } : false}
+              animate={{ scale: 1, color: '#FFFFFF' }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10"
+              style={
+                isMyShining
+                  ? { textShadow: '0 0 14px rgba(254,240,138,0.95)' }
+                  : undefined
+              }
+            >
+              {toPersianDigits(state.matchScores.myTeam)}
+            </motion.span>
+          </motion.div>
+        </div>
       </div>
 
       {/* CENTER ORNATE TRUMP MEDALLION (Pure Icon-Only + Temporary Back Trigger) */}
@@ -703,27 +897,76 @@ const RoyalScoreboard: React.FC<{
         className="flex items-center gap-2.5 sm:gap-4 flex-1 justify-start"
         data-testid="match-scoreboard"
       >
-        {/* Big Main Number = Match Rounds Won (zero key-remount jitter) */}
-        <motion.div
-          ref={oppScoreRef}
-          animate={
-            activeScoreFlashTeam === 'opponentTeam' && !reducedMotion
-              ? {
-                  scale: [1, 1.38, 1],
-                  boxShadow: [
-                    '0 0 0px 0px rgba(251,113,133,0)',
-                    '0 0 32px 8px rgba(251,113,133,0.92)',
-                    '0 0 0px 0px rgba(251,113,133,0)',
-                  ],
-                }
-              : { scale: 1, boxShadow: '0 0 0px 0px rgba(0,0,0,0)' }
-          }
-          transition={{ duration: 0.62, ease: [0.18, 1, 0.3, 1] }}
-          data-testid="match-score-opponentTeam"
-          className="min-w-[38px] sm:min-w-[48px] h-10 sm:h-12 rounded-xl bg-[#3B161C] border border-[#FB7185]/60 flex items-center justify-center text-xl sm:text-2xl font-black text-[#FFFFFF] tabular-nums shadow-inner"
-        >
-          {toPersianDigits(state.matchScores.opponentTeam)}
-        </motion.div>
+        {/* Big Main Number = Match Rounds Won with jewel-like golden specular shine on increment */}
+        <div className="relative">
+          {isOppShining && !reducedMotion && (
+            <motion.span
+              key={`opp-shine-ring-${scoreShineSeq.opponentTeam}`}
+              aria-hidden="true"
+              initial={{ scale: 0.9, opacity: 0.95 }}
+              animate={{ scale: 1.52, opacity: 0 }}
+              transition={{ duration: 0.82, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-none absolute -inset-1 rounded-2xl border-2 border-[#FEF08A] shadow-[0_0_26px_rgba(253,224,71,0.9),0_0_40px_rgba(251,113,133,0.72)]"
+            />
+          )}
+          <motion.div
+            ref={oppScoreRef}
+            animate={
+              isOppShining && !reducedMotion
+                ? {
+                    scale: [1, 1.24, 1],
+                    borderColor: [
+                      'rgba(251,113,133,0.6)',
+                      'rgba(254,240,138,1)',
+                      'rgba(251,113,133,0.6)',
+                    ],
+                    boxShadow: [
+                      '0 0 0px 0px rgba(254,240,138,0)',
+                      '0 0 28px 6px rgba(254,240,138,0.85), inset 0 0 18px rgba(254,249,195,0.42)',
+                      '0 0 0px 0px rgba(254,240,138,0)',
+                    ],
+                  }
+                : {
+                    scale: 1,
+                    borderColor: 'rgba(251,113,133,0.6)',
+                    boxShadow: '0 0 0px 0px rgba(0,0,0,0)',
+                  }
+            }
+            transition={{ duration: 0.88, ease: [0.22, 1, 0.36, 1] }}
+            data-testid="match-score-opponentTeam"
+            data-shining={isOppShining ? 'true' : 'false'}
+            className="relative overflow-hidden min-w-[38px] sm:min-w-[48px] h-10 sm:h-12 rounded-xl bg-[#3B161C] border border-[#FB7185]/60 flex items-center justify-center text-xl sm:text-2xl font-black text-[#FFFFFF] tabular-nums shadow-inner"
+          >
+            {isOppShining && !reducedMotion && (
+              <motion.span
+                key={`opp-shine-sweep-${scoreShineSeq.opponentTeam}`}
+                aria-hidden="true"
+                initial={{ x: '-145%', opacity: 0.95 }}
+                animate={{ x: '165%', opacity: [0.4, 1, 0.95, 0] }}
+                transition={{ duration: 0.78, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 -left-2 w-[150%]"
+                style={{
+                  background:
+                    'linear-gradient(112deg, transparent 18%, rgba(255,255,255,0.28) 38%, rgba(254,249,195,0.96) 50%, rgba(253,164,175,0.48) 62%, transparent 82%)',
+                }}
+              />
+            )}
+            <motion.span
+              key={`opp-digit-${state.matchScores.opponentTeam}`}
+              initial={isOppShining && !reducedMotion ? { scale: 1.32, color: '#FEF08A' } : false}
+              animate={{ scale: 1, color: '#FFFFFF' }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10"
+              style={
+                isOppShining
+                  ? { textShadow: '0 0 14px rgba(254,240,138,0.95)' }
+                  : undefined
+              }
+            >
+              {toPersianDigits(state.matchScores.opponentTeam)}
+            </motion.span>
+          </motion.div>
+        </div>
 
         <div className="flex flex-col items-start">
           <span className="text-xs sm:text-sm font-extrabold text-[#FCA5A5] whitespace-nowrap">
@@ -779,6 +1022,8 @@ interface DraggableHandCardProps {
   deckId?: string;
   isLegal: boolean;
   isSelected: boolean;
+  isTutorialMode?: boolean;
+  tutorialHasActiveTarget?: boolean;
   isTutorialTarget?: boolean;
   canHumanPlay: boolean;
   handGathered: boolean;
@@ -801,6 +1046,8 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
     deckId,
     isLegal,
     isSelected,
+    isTutorialMode = false,
+    tutorialHasActiveTarget = false,
     isTutorialTarget = false,
     canHumanPlay,
     handGathered,
@@ -812,9 +1059,18 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
     onDragActiveChange,
   }) => {
     const canPlayNow = canHumanPlay && isLegal && !handGathered;
-    const isCardActive = !canHumanPlay || isLegal;
-    const isDraggableNow = isCardActive && !handGathered;
+    // In tutorial mode, when Beat 2 lights up a target card, dim all non-target cards visually
+    // even while Parvin is still speaking (!canHumanPlay), while locking ALL touch input until she finishes!
+    const isCardVisuallyBright = isTutorialMode
+      ? tutorialHasActiveTarget
+        ? isTutorialTarget
+        : true
+      : !canHumanPlay || isLegal;
+    const isDraggableNow = isTutorialMode
+      ? canPlayNow
+      : isCardVisuallyBright && !handGathered;
     const selectedActive = isSelected && canPlayNow;
+    const tutorialLitNow = isTutorialTarget && !handGathered;
 
     const slotRef = useRef<HTMLDivElement | null>(null);
     const innerRef = useRef<HTMLDivElement | null>(null);
@@ -857,10 +1113,10 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
       dropOver: false,
     });
 
-    // Tap-to-Select or Tutorial Target elevates the card cleanly IN ITS OWN FAN SLOT (never jumping in front of neighbors!)
+    // Tap-to-Select or Tutorial Target elevates the card cleanly IN ITS OWN FAN SLOT (even on Beat 2 while Parvin speaks!)
     const restTransform = selectedActive
       ? `translate3d(0px, ${fanArcY - 20}px, 0px) rotate(${fanRotateDeg}deg) scale(1.03)`
-      : isTutorialTarget && canPlayNow
+      : tutorialLitNow
         ? `translate3d(0px, ${fanArcY - 18}px, 0px) rotate(${fanRotateDeg}deg) scale(1.04)`
         : `translate3d(0px, ${fanArcY}px, 0px) rotate(${fanRotateDeg}deg) scale(${
             handGathered ? 0.94 : 1
@@ -908,6 +1164,10 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      // In tutorial mode while Parvin is speaking (!canHumanPlay), touching any card does nothing at all.
+      if (isTutorialMode && !canHumanPlay) {
+        return;
+      }
       // On player's turn, illegal/non-target cards are strictly locked; in tutorial mode fire a gentle nudge!
       if (!isDraggableNow) {
         if (canHumanPlay && !handGathered && onBlockedCardTap) {
@@ -1149,11 +1409,12 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
           }}
           role="button"
           tabIndex={canPlayNow ? 0 : -1}
-          aria-disabled={!isCardActive}
+          aria-disabled={!isDraggableNow}
           aria-pressed={selectedActive}
           data-playable={canPlayNow ? 'true' : 'false'}
           data-selected={selectedActive ? 'true' : 'false'}
-          data-visually-dimmed={!isCardActive ? 'true' : 'false'}
+          data-visually-dimmed={!isCardVisuallyBright ? 'true' : 'false'}
+          data-tutorial-lit={tutorialLitNow ? 'true' : undefined}
           data-card-slot={card.id}
           style={{
             transformOrigin: '50% 72%',
@@ -1162,19 +1423,21 @@ const DraggableHandCard: React.FC<DraggableHandCardProps> = React.memo(
           className={`touch-none select-none will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3D179] rounded-[6px] sm:rounded-[8px] ${
             selectedActive
               ? 'ring-2 ring-[#FDE68A] shadow-[0_14px_30px_rgba(243,209,121,0.52)]'
-              : isTutorialTarget && canPlayNow
+              : tutorialLitNow
                 ? 'ring-2 ring-[#FDE68A] shadow-[0_0_26px_rgba(243,209,121,0.78)]'
                 : ''
           } ${
-            isCardActive
+            isDraggableNow
               ? 'cursor-grab active:cursor-grabbing'
-              : 'cursor-not-allowed'
+              : isTutorialMode && !canHumanPlay
+                ? 'cursor-default'
+                : 'cursor-not-allowed'
           }`}
         >
           <PlayingCard
             card={card}
             deckId={deckId}
-            isPlayable={isCardActive}
+            isPlayable={isCardVisuallyBright}
             size="md"
           />
         </div>
@@ -1298,6 +1561,63 @@ export const HokmTable: React.FC<HokmTableProps> = ({
   } | null>(null);
   const [activeScoreFlashTeam, setActiveScoreFlashTeam] =
     useState<TeamId | null>(null);
+  const [scoreShineSeq, setScoreShineSeq] = useState<{
+    myTeam: number;
+    opponentTeam: number;
+  }>({ myTeam: 0, opponentTeam: 0 });
+  const scoreShineTimerRef = useRef<number | null>(null);
+  const lastScoreShineAtRef = useRef<{ team: TeamId | null; at: number }>({
+    team: null,
+    at: 0,
+  });
+  const prevMatchScoresRef = useRef<{ myTeam: number; opponentTeam: number }>({
+    myTeam: state.matchScores.myTeam,
+    opponentTeam: state.matchScores.opponentTeam,
+  });
+
+  const triggerScoreboardShine = useCallback((team: TeamId) => {
+    const now = Date.now();
+    if (
+      lastScoreShineAtRef.current.team === team &&
+      now - lastScoreShineAtRef.current.at < 950
+    ) {
+      return;
+    }
+    lastScoreShineAtRef.current = { team, at: now };
+    if (scoreShineTimerRef.current !== null) {
+      window.clearTimeout(scoreShineTimerRef.current);
+    }
+    setScoreShineSeq((prev) => ({
+      ...prev,
+      [team]: prev[team] + 1,
+    }));
+    setActiveScoreFlashTeam(team);
+    scoreShineTimerRef.current = window.setTimeout(() => {
+      setActiveScoreFlashTeam((cur) => (cur === team ? null : cur));
+      scoreShineTimerRef.current = null;
+    }, 960);
+  }, []);
+
+  useEffect(() => {
+    const prev = prevMatchScoresRef.current;
+    const curMy = state.matchScores.myTeam;
+    const curOpp = state.matchScores.opponentTeam;
+    prevMatchScoresRef.current = { myTeam: curMy, opponentTeam: curOpp };
+
+    if (curMy > prev.myTeam) {
+      triggerScoreboardShine('myTeam');
+    } else if (curOpp > prev.opponentTeam) {
+      triggerScoreboardShine('opponentTeam');
+    }
+  }, [state.matchScores.myTeam, state.matchScores.opponentTeam, triggerScoreboardShine]);
+
+  useEffect(() => {
+    return () => {
+      if (scoreShineTimerRef.current !== null) {
+        window.clearTimeout(scoreShineTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const prev = prevTricksRef.current;
@@ -1424,6 +1744,75 @@ export const HokmTable: React.FC<HokmTableProps> = ({
       setFlyingTrump(null);
     }
   }, [reducedMotion, state.trumpSuit]);
+
+  // Zero-Jump Morphing Hakem Crown flight whenever Hakem rotates to a new seat (Offline, Online, Tutorial!)
+  // Uses `displayedHakem` + synchronous `useLayoutEffect` before paint so the crown NEVER flashes on the
+  // destination seat for 1 frame before lifting off from the previous seat.
+  const prevHakemRef = useRef<Seat>(state.hakem);
+  const [displayedHakem, setDisplayedHakem] = useState<Seat>(state.hakem);
+  const [flyingCrown, setFlyingCrown] = useState<FlyingHakemCrownFlight | null>(
+    null
+  );
+  const [recentFlightLandedSeat, setRecentFlightLandedSeat] =
+    useState<Seat | null>(null);
+
+  useLayoutEffect(() => {
+    const prevSeat = prevHakemRef.current;
+    const nextSeat = state.hakem;
+    prevHakemRef.current = nextSeat;
+
+    if (prevSeat === nextSeat) {
+      return;
+    }
+
+    if (reducedMotion || typeof document === 'undefined') {
+      setFlyingCrown(null);
+      setDisplayedHakem(nextSeat);
+      setRecentFlightLandedSeat(null);
+      return;
+    }
+
+    const fromEl = document.querySelector(`[data-crown-anchor="${prevSeat}"]`);
+    const toEl = document.querySelector(`[data-crown-anchor="${nextSeat}"]`);
+    if (!fromEl || !toEl) {
+      setFlyingCrown(null);
+      setDisplayedHakem(nextSeat);
+      setRecentFlightLandedSeat(null);
+      return;
+    }
+
+    const fromRect = fromEl.getBoundingClientRect();
+    const toRect = toEl.getBoundingClientRect();
+    if (fromRect.width < 4 || toRect.width < 4) {
+      setFlyingCrown(null);
+      setDisplayedHakem(nextSeat);
+      setRecentFlightLandedSeat(null);
+      return;
+    }
+
+    const startX = fromRect.left + fromRect.width / 2;
+    const startY = fromRect.top + fromRect.height / 2;
+    const endX = toRect.left + toRect.width / 2;
+    const endY = toRect.top + toRect.height / 2;
+    const dist = Math.hypot(endX - startX, endY - startY);
+    const arcLift = Math.max(54, Math.min(130, dist * 0.32));
+    const midX = (startX + endX) / 2;
+    const midY = (startY + endY) / 2 - arcLift;
+
+    setRecentFlightLandedSeat(null);
+    setFlyingCrown({
+      key: `${prevSeat}-${nextSeat}-${Date.now()}`,
+      fromSeat: prevSeat,
+      toSeat: nextSeat,
+      startX,
+      startY,
+      ctrlX: midX,
+      ctrlY: midY,
+      endX,
+      endY,
+      size: Math.round(toRect.width),
+    });
+  }, [reducedMotion, state.hakem]);
 
   // Synchronous ZERO-SNAP Trump Cut ("بریدن") table-shatter detector
   // Evaluated during render so the cut card, under-card fracture, and shake all start on frame 0 in perfect sync!
@@ -1787,6 +2176,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
           activePipFlash={activePipFlash}
           pendingOrbPip={pendingOrbPip}
           activeScoreFlashTeam={activeScoreFlashTeam}
+          scoreShineSeq={scoreShineSeq}
           hideTrumpUntilLanded={Boolean(flyingTrump)}
           onRequestExit={onRequestExit}
         />
@@ -1888,6 +2278,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
           <SuitIconSvg suit={flyingTrump.suit} className="w-10 h-10" />
         </motion.div>
       )}
+
+      {/* FlyingHakemCrown is rendered at viewport root (outside the shaken stage) for pixel-exact coordinates */}
 
       {/* Subtle Online Status Strip (Online Mode ONLY) */}
       {onlineHud && (
@@ -1993,9 +2385,11 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   state.phase === 'CHOOSING_TRUMP') &&
                 state.currentTurn === 'north'
               }
-              isHakem={state.hakem === 'north'}
+              isHakem={displayedHakem === 'north' && !flyingCrown}
+              crownLandedFromFlight={recentFlightLandedSeat === 'north'}
               hakemKey={`${state.handNumber}`}
               reducedMotion={reducedMotion}
+              avatarRingSlot={tutorialConfig?.northAvatarRing}
             />
             {tutorialConfig?.northCoachSlot}
           </div>
@@ -2076,7 +2470,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   state.phase === 'CHOOSING_TRUMP') &&
                 state.currentTurn === 'west'
               }
-              isHakem={state.hakem === 'west'}
+              isHakem={displayedHakem === 'west' && !flyingCrown}
+              crownLandedFromFlight={recentFlightLandedSeat === 'west'}
               hakemKey={`${state.handNumber}`}
               reducedMotion={reducedMotion}
             />
@@ -2590,7 +2985,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   state.phase === 'CHOOSING_TRUMP') &&
                 state.currentTurn === 'east'
               }
-              isHakem={state.hakem === 'east'}
+              isHakem={displayedHakem === 'east' && !flyingCrown}
+              crownLandedFromFlight={recentFlightLandedSeat === 'east'}
               hakemKey={`${state.handNumber}`}
               reducedMotion={reducedMotion}
             />
@@ -2618,7 +3014,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
             <div
               className={`fixed inset-0 z-50 flex items-center justify-center pointer-events-none ${
                 tutorialConfig
-                  ? 'pt-48 sm:pt-44 pb-36 sm:pb-40'
+                  ? 'pt-36 sm:pt-36 pb-36 sm:pb-40'
                   : 'pb-28 sm:pb-32'
               }`}
             >
@@ -2629,6 +3025,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   allowedSuit={tutorialConfig?.allowedTrumpSuit ?? null}
                   onWrongSuitAttempt={tutorialConfig?.onWrongTrumpAttempt}
                   compact={Boolean(tutorialConfig)}
+                  interactionLocked={Boolean(tutorialConfig?.trumpInteractionLocked)}
                 />
               </div>
             </div>
@@ -2676,6 +3073,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                   deckId={southDeckId}
                   isLegal={legalIds.has(card.id)}
                   isSelected={selectedCardId === card.id}
+                  isTutorialMode={Boolean(tutorialConfig)}
+                  tutorialHasActiveTarget={Boolean(tutorialConfig?.highlightCardId)}
                   isTutorialTarget={
                     Boolean(tutorialConfig?.highlightCardId) &&
                     tutorialConfig?.highlightCardId === card.id
@@ -2718,7 +3117,8 @@ export const HokmTable: React.FC<HokmTableProps> = ({
                     state.phase === 'CHOOSING_TRUMP') &&
                   state.currentTurn === 'south'
                 }
-                isHakem={state.hakem === 'south'}
+                isHakem={displayedHakem === 'south' && !flyingCrown}
+                crownLandedFromFlight={recentFlightLandedSeat === 'south'}
                 hakemKey={`${state.handNumber}`}
                 reducedMotion={reducedMotion}
               />
@@ -2727,6 +3127,21 @@ export const HokmTable: React.FC<HokmTableProps> = ({
         </section>
       </main>
       </motion.div>
+
+      {/* Smooth Zero-Jump Morphing Flying Hakem Crown at Viewport Root (outside transformed stage!) */}
+      {flyingCrown && (
+        <FlyingHakemCrown
+          key={flyingCrown.key}
+          flight={flyingCrown}
+          onLanded={() => {
+            const landedSeat = flyingCrown.toSeat;
+            const completedKey = flyingCrown.key;
+            setDisplayedHakem(landedSeat);
+            setRecentFlightLandedSeat(landedSeat);
+            setFlyingCrown((cur) => (cur?.key === completedKey ? null : cur));
+          }}
+        />
+      )}
 
       {/* Non-Blocking Left-Edge Owned Items Quick Switcher (Outside shaken stage for zero jitter!) */}
       {!tutorialConfig?.hideInGameMenus && (
@@ -2822,7 +3237,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Real-World End-of-Hand Card Throw (all remaining cards from 4 seats) -> Flying Score -> Sweep & Shuffle */}
+      {/* Real-World End-of-Hand Card Throw (all remaining cards from 4 seats) -> Scoreboard Shine -> Sweep & Shuffle */}
       <AnimatePresence>
         {state.phase === 'HAND_COMPLETE' && state.handOutcome && (
           <HandResetTableAnimation
@@ -2833,12 +3248,7 @@ export const HokmTable: React.FC<HokmTableProps> = ({
             targetScoreRect={handResetTargetScoreRect}
             reducedMotion={reducedMotion}
             onScoreLanded={(winnerTeam) => {
-              setActiveScoreFlashTeam(winnerTeam);
-              window.setTimeout(() => {
-                setActiveScoreFlashTeam((cur) =>
-                  cur === winnerTeam ? null : cur
-                );
-              }, 850);
+              triggerScoreboardShine(winnerTeam);
             }}
           />
         )}

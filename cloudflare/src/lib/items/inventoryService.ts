@@ -150,6 +150,8 @@ export function isValidRequestIdInput(value: unknown): value is string {
   );
 }
 
+export const DEFAULT_STARTING_COINS = 1000;
+
 /**
  * Ensures wallet, default-owned items, and default equipped slots exist for a user
  * idempotently using INSERT OR IGNORE in a single D1 batch.
@@ -168,9 +170,9 @@ export async function ensureUserInventoryInitialized(
     db
       .prepare(
         `INSERT OR IGNORE INTO user_wallets (user_id, coins, gems, updated_at)
-         VALUES (?, 0, 0, ?)`
+         VALUES (?, ?, 0, ?)`
       )
-      .bind(userId, now),
+      .bind(userId, DEFAULT_STARTING_COINS, now),
     ...DEFAULT_OWNED_ITEMS.map((item) =>
       db
         .prepare(

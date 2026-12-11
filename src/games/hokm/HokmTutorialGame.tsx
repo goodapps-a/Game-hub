@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { toPersianDigits } from '../../platform/theme/tokens';
 import { Card, HokmState, Seat, Suit, TeamId } from './engine/types';
 import {
   chooseTrumpSuit,
@@ -12,7 +13,7 @@ import {
 } from './engine/gameEngine';
 import { hokmSound } from './audio/soundEffects';
 import { preloadCardArtwork } from './components/PlayingCard';
-import { EYVAN_CLASSIC_DECK_ID, deckRuntime } from '../../platform/decks';
+import { DEFAULT_GLOBAL_CLASSIC_DECK_ID, deckRuntime } from '../../platform/decks';
 import { PLATFORM_ASSETS } from '../../platform/data/assets';
 import {
   FlyingDealCard,
@@ -39,6 +40,7 @@ import { tutorialCoachVoice } from './tutorial/coachVoiceManager';
 import {
   CoachBubbleMood,
   CoachSpeechBubble,
+  ParvinVoiceRing,
   TutorialPointerGuide,
   TutorialVictoryModal,
 } from './tutorial/TutorialCoachOverlay';
@@ -73,8 +75,8 @@ const CROWN_ROTATION_ORDER: readonly Seat[] = ['south', 'east', 'north', 'west']
 
 function computeMinBeatDurationMs(lineId: string): number {
   if (lineId === 'intro_03_hakem_rotate') {
-    // Keep rotating Hakem crown visible long enough to complete a full 4-seat cycle
-    return 2900;
+    // Keep rotating Hakem crown visible long enough for 4 full settled flights across all seats
+    return 4450;
   }
   const spec = TUTORIAL_COACH_LINE_BY_ID.get(lineId);
   const len = spec?.displayText.length ?? 36;
@@ -85,7 +87,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   playerName,
   playerAvatarSrc,
   tableSkinId = 'tt-traditional',
-  deckId = EYVAN_CLASSIC_DECK_ID,
+  deckId = DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   cardBackId,
   gameEffectId,
   soundEnabled,
@@ -99,6 +101,10 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       targetMatchScore: 1,
     })
   );
+
+  // Fullscreen black preloader for bundled static compressed tutorial MP3s (0% -> 100%)
+  const [audioReady, setAudioReady] = useState(false);
+  const [audioLoadPercent, setAudioLoadPercent] = useState(0);
 
   // Interactive auto-advancing intro before the first deal
   const [introActive, setIntroActive] = useState(true);
@@ -139,6 +145,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   const [checkpointCount, setCheckpointCount] = useState<number>(0);
 
   const [isCoachSpeaking, setIsCoachSpeaking] = useState(false);
+  const [isLineDelivering, setIsLineDelivering] = useState(false);
   const [isCoachMuted, setIsCoachMuted] = useState(!soundEnabled);
   const [isDraggingCard, setIsDraggingCard] = useState(false);
 
@@ -169,6 +176,89 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       tutorialCoachVoice.stop();
     };
   }, []);
+
+  // Preload ALL tutorial assets (37 static voice MP3s + deck + SFX + card artwork) up front.
+  // Reaches 100% ONLY after every single network download finishes so mobile devices perform
+  // zero background downloading once inside the tutorial.
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    tutorialCoachVoice.unlockAudio();
+
+    // True weighted progress across all 4 asset groups (sums cleanly to 100%)
+    const weights = { audio: 75, deck: 15, sfx: 5, art: 5 };
+    const progress = { audio: 0, deck: 0, sfx: 0, art: 0 };
+
+    const updateCompositePercent = () => {
+      if (!active) return;
+      const weighted = Math.round(
+        (progress.audio * weights.audio +
+          progress.deck * weights.deck +
+          progress.sfx * weights.sfx +
+          progress.art * weights.art) /
+          100
+      );
+      // Cap at 99% until every single preload task resolves
+      const allDone =
+        progress.audio >= 100 &&
+        progress.deck >= 100 &&
+        progress.sfx >= 100 &&
+        progress.art >= 100;
+      const nextPct = allDone ? 100 : Math.min(99, weighted);
+      setAudioLoadPercent((prev) => Math.max(prev, nextPct));
+    };
+
+    const runPreload = async () => {
+      await Promise.all([
+        tutorialCoachVoice
+          .preloadAllTutorialAudio(
+            (pct) => {
+              progress.audio = pct;
+              updateCompositePercent();
+            },
+            controller.signal
+          )
+          .finally(() => {
+            progress.audio = 100;
+            updateCompositePercent();
+          }),
+        deckRuntime
+          .ensureDeckReady(deckId)
+          .catch(() => undefined)
+          .finally(() => {
+            progress.deck = 100;
+            updateCompositePercent();
+          }),
+        hokmSound
+          .prefetchRaw()
+          .catch(() => undefined)
+          .finally(() => {
+            progress.sfx = 100;
+            updateCompositePercent();
+          }),
+        preloadCardArtwork()
+          .catch(() => undefined)
+          .finally(() => {
+            progress.art = 100;
+            updateCompositePercent();
+          }),
+      ]);
+      if (!active || controller.signal.aborted) return;
+      setAudioLoadPercent(100);
+      window.setTimeout(() => {
+        if (active) {
+          setAudioReady(true);
+        }
+      }, 180);
+    };
+
+    void runPreload();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [deckId]);
 
   const runIdRef = useRef(0);
   const dialogueSeqRef = useRef(0);
@@ -222,9 +312,9 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   );
 
   /**
-   * Plays a voice line and (when `onAutoAdvance` is provided) automatically moves
-   * to the next beat right after Parvin finishes speaking, with a readable minimum
-   * duration (for muted mode) and a safety watchdog so it can never get stuck.
+   * Plays a voice line and locks touch interaction until Parvin finishes speaking
+   * so accidental taps never cut off or skip her current sentence.
+   * When `onAutoAdvance` is provided, advances to the next beat right after speaking.
    */
   const playDialogueLine = useCallback(
     (lineId: string, onAutoAdvance?: () => void) => {
@@ -234,10 +324,39 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       currentAutoAdvanceRef.current = onAutoAdvance ?? null;
 
       if (!onAutoAdvance) {
-        void tutorialCoachVoice.speak(lineId);
+        if (tutorialCoachVoice.isMuted()) {
+          setIsLineDelivering(false);
+          void tutorialCoachVoice.speak(lineId);
+          return;
+        }
+
+        setIsLineDelivering(true);
+        const maxDeliverMs = Math.max(4500, computeMinBeatDurationMs(lineId) + 4500);
+        const unlockWatchdogId = window.setTimeout(() => {
+          if (dialogueSeqRef.current === seq) {
+            setIsLineDelivering(false);
+          }
+        }, maxDeliverMs);
+        dialogueTimersRef.current.push(unlockWatchdogId);
+
+        void tutorialCoachVoice.speak(lineId, {
+          onStart: (source) => {
+            if (source === 'silent' && dialogueSeqRef.current === seq) {
+              window.clearTimeout(unlockWatchdogId);
+              setIsLineDelivering(false);
+            }
+          },
+          onEnd: () => {
+            if (dialogueSeqRef.current === seq) {
+              window.clearTimeout(unlockWatchdogId);
+              setIsLineDelivering(false);
+            }
+          },
+        });
         return;
       }
 
+      setIsLineDelivering(true);
       const startedAt = Date.now();
       const minDisplayMs = computeMinBeatDurationMs(lineId);
       let advanced = false;
@@ -246,6 +365,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
         if (advanced || dialogueSeqRef.current !== seq) return;
         advanced = true;
         clearDialogueTimers();
+        setIsLineDelivering(false);
         onAutoAdvance();
       };
 
@@ -488,6 +608,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     setStageBeatIndex(0);
     setNudgeOverride(null);
     setNarrativePauseLineId(null);
+    setIsLineDelivering(false);
     setIsDraggingCard(false);
     setTrickCollectPhase('idle');
     setCollectingWinnerTeam(null);
@@ -572,6 +693,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       setStageBeatIndex(0);
       setNudgeOverride(null);
       setNarrativePauseLineId(null);
+      setIsLineDelivering(false);
       setIsDraggingCard(false);
       setTrickCollectPhase('idle');
       setCollectingWinnerTeam(null);
@@ -594,9 +716,9 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     enterIntroAtBeat(0);
   }, [enterIntroAtBeat]);
 
-  // Auto-advance through all 6 intro beats and automatically deal cards after beat 6!
+  // Auto-advance through all 6 intro beats once static audio finishes preloading
   useEffect(() => {
-    if (!introActive) return;
+    if (!audioReady || !introActive) return;
     const beat = TUTORIAL_INTRO_BEATS[introBeatIndex];
     if (!beat) return;
 
@@ -607,11 +729,17 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
         beginShuffleAndDealFive();
       }
     });
-  }, [beginShuffleAndDealFive, introActive, introBeatIndex, playDialogueLine]);
+  }, [
+    audioReady,
+    beginShuffleAndDealFive,
+    introActive,
+    introBeatIndex,
+    playDialogueLine,
+  ]);
 
   // Rotate the Hakem crown smoothly across all 4 seats on the "هر دست یه نفر حاکم میشه" beat
   useEffect(() => {
-    if (!introActive) return;
+    if (!audioReady || !introActive) return;
     const beat = TUTORIAL_INTRO_BEATS[introBeatIndex];
     if (!beat || beat.crownMode !== 'rotate') {
       return;
@@ -619,7 +747,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
 
     let idx = 0;
     setRotatingCrownSeat(CROWN_ROTATION_ORDER[0]);
-    const intervalMs = reducedMotion ? 950 : 660;
+    const intervalMs = reducedMotion ? 950 : 1080;
     const intervalId = window.setInterval(() => {
       idx = (idx + 1) % CROWN_ROTATION_ORDER.length;
       setRotatingCrownSeat(CROWN_ROTATION_ORDER[idx]);
@@ -628,7 +756,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [introActive, introBeatIndex, reducedMotion]);
+  }, [audioReady, introActive, introBeatIndex, reducedMotion]);
 
   // Plays beat `idx` of a stage, auto-advancing seamlessly through multi-beat prompts
   // and stopping indefinitely on the final action beat waiting for the player!
@@ -712,6 +840,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       setIsDraggingCard(false);
       setNarrativePauseLineId(null);
       setNudgeOverride(null);
+      setIsLineDelivering(false);
 
       setDealtCounts(handCounts);
       setRemainingDeckCount(checkpoint.remainingDeckCount);
@@ -751,8 +880,20 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     state,
   ]);
 
+  const isTrumpActionBeat =
+    !introActive &&
+    state.phase === 'CHOOSING_TRUMP' &&
+    !isShufflingAnim &&
+    !isDealingAnim &&
+    !isSortingAnim &&
+    activeStageLines.length > 0 &&
+    (stageBeatIndex >= activeStageLines.length - 1 || nudgeOverride !== null);
+
+  const canInteractWithTrump = isTrumpActionBeat && !isLineDelivering;
+
   // Escalating 4-strike wrong-trump personality (Strike 4+ stays completely silent!)
   const triggerWrongTrumpEscalation = useCallback(() => {
+    if (!canInteractWithTrump) return;
     const attempt = wrongAttemptsRef.current + 1;
     wrongAttemptsRef.current = attempt;
     if (attempt > 3) {
@@ -765,16 +906,11 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     setStageBeatIndex(TUTORIAL_TRUMP_PROMPT_BEATS.length - 1);
     setNudgeOverride({ lineId, mood });
     playDialogueLine(lineId);
-  }, [playDialogueLine]);
+  }, [canInteractWithTrump, playDialogueLine]);
 
   const handleChooseTrump = useCallback(
     (suit: Suit) => {
-      if (
-        introActive ||
-        state.phase !== 'CHOOSING_TRUMP' ||
-        isDealingAnim ||
-        isSortingAnim
-      ) {
+      if (!canInteractWithTrump) {
         return;
       }
       if (suit !== TUTORIAL_TRUMP_SUIT) {
@@ -786,6 +922,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       dialogueSeqRef.current += 1;
       clearDialogueTimers();
       tutorialCoachVoice.stop();
+      setIsLineDelivering(false);
       wrongAttemptsRef.current = 0;
       setNudgeOverride(null);
       setActiveStageLines([]);
@@ -840,10 +977,8 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       );
     },
     [
+      canInteractWithTrump,
       clearDialogueTimers,
-      introActive,
-      isDealingAnim,
-      isSortingAnim,
       runDealWaveAnimation,
       runGatherAndSortAnimation,
       schedule,
@@ -855,7 +990,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   const currentTrickSpec =
     TUTORIAL_SCRIPTED_TRICKS[state.completedTricksCount] ?? null;
 
-  const canHumanPlay =
+  const isSouthTurnStage =
     !introActive &&
     southHandSorted &&
     state.phase === 'PLAYING_TRICK' &&
@@ -867,12 +1002,24 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     trickCollectPhase === 'idle' &&
     narrativePauseLineId === null;
 
-  const expectedSouthCardId =
-    canHumanPlay && currentTrickSpec ? currentTrickSpec.playsBySeat.south : null;
+  const isTrickActionBeat =
+    isSouthTurnStage &&
+    activeStageLines.length > 0 &&
+    (stageBeatIndex >= activeStageLines.length - 1 || nudgeOverride !== null);
+
+  const canHumanPlay = isTrickActionBeat && !isLineDelivering;
+
+  // On Beat 2 (isTrickActionBeat), the target card lights up immediately while Parvin speaks;
+  // touch unlocks and the finger cue appears ONLY after she finishes speaking (!isLineDelivering)!
+  const highlightedSouthCardId =
+    isTrickActionBeat && currentTrickSpec ? currentTrickSpec.playsBySeat.south : null;
+
+  const pointerTargetCardId =
+    canHumanPlay && highlightedSouthCardId ? highlightedSouthCardId : null;
 
   // Save checkpoint & auto-play prompt whenever it becomes South's turn on a trick
   useEffect(() => {
-    if (!canHumanPlay || !currentTrickSpec) return;
+    if (!isSouthTurnStage || !currentTrickSpec) return;
     enterCheckpointedStage({
       key: `trick-${currentTrickSpec.trickIndex}-south`,
       state,
@@ -880,7 +1027,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       remainingDeckCount: 0,
       promptLineIds: currentTrickSpec.promptLineIds,
     });
-  }, [canHumanPlay, currentTrickSpec, enterCheckpointedStage, state]);
+  }, [currentTrickSpec, enterCheckpointedStage, isSouthTurnStage, state]);
 
   const executeCardPlay = useCallback((seat: Seat, cardId: string) => {
     const cur = latestStateRef.current;
@@ -911,36 +1058,49 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   }, []);
 
   // Escalating 4-strike wrong-card personality (Strike 4+ stays silent!)
-  const triggerWrongCardEscalation = useCallback(() => {
-    if (!canHumanPlay || !currentTrickSpec) return;
-    const attempt = wrongAttemptsRef.current + 1;
-    wrongAttemptsRef.current = attempt;
-    if (attempt > 3) {
-      return;
-    }
-    const lineId =
-      attempt === 1
-        ? currentTrickSpec.wrongStrike1LineId
-        : attempt === 2
-          ? TUTORIAL_CARD_WRONG_STRIKE_2
-          : TUTORIAL_CARD_WRONG_STRIKE_3;
-    const mood: CoachBubbleMood = attempt === 3 ? 'annoyed' : 'nudge';
-    hokmSound.playWarning();
-    setStageBeatIndex(currentTrickSpec.promptLineIds.length - 1);
-    setNudgeOverride({ lineId, mood });
-    playDialogueLine(lineId);
-  }, [canHumanPlay, currentTrickSpec, playDialogueLine]);
+  const triggerWrongCardEscalation = useCallback(
+    (attemptedCardId?: string) => {
+      if (!canHumanPlay || !currentTrickSpec) return;
+      const attempt = wrongAttemptsRef.current + 1;
+      wrongAttemptsRef.current = attempt;
+      if (attempt > 3) {
+        return;
+      }
+      const expectedSuit = currentTrickSpec.playsBySeat.south.split('-')[0];
+      const attemptedSuit = attemptedCardId?.split('-')[0];
+      const useSameSuitStrike1 =
+        attempt === 1 &&
+        Boolean(currentTrickSpec.wrongStrike1SameSuitLineId) &&
+        Boolean(attemptedSuit) &&
+        attemptedSuit === expectedSuit;
+      const lineId =
+        attempt === 1
+          ? useSameSuitStrike1 && currentTrickSpec.wrongStrike1SameSuitLineId
+            ? currentTrickSpec.wrongStrike1SameSuitLineId
+            : currentTrickSpec.wrongStrike1LineId
+          : attempt === 2
+            ? TUTORIAL_CARD_WRONG_STRIKE_2
+            : TUTORIAL_CARD_WRONG_STRIKE_3;
+      const mood: CoachBubbleMood = attempt === 3 ? 'annoyed' : 'nudge';
+      hokmSound.playWarning();
+      setStageBeatIndex(currentTrickSpec.promptLineIds.length - 1);
+      setNudgeOverride({ lineId, mood });
+      playDialogueLine(lineId);
+    },
+    [canHumanPlay, currentTrickSpec, playDialogueLine]
+  );
 
   const handleHumanPlayCard = useCallback(
     (cardId: string) => {
       if (!canHumanPlay || !currentTrickSpec) return;
       const expected = currentTrickSpec.playsBySeat.south;
       if (cardId !== expected) {
-        triggerWrongCardEscalation();
+        triggerWrongCardEscalation(cardId);
         return;
       }
       dialogueSeqRef.current += 1;
       clearDialogueTimers();
+      setIsLineDelivering(false);
       setIsDraggingCard(false);
       wrongAttemptsRef.current = 0;
       setNudgeOverride(null);
@@ -1123,7 +1283,7 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       narrativePauseLineId === null &&
       activeStageLines.length > 1 &&
       stageBeatIndex > 0 &&
-      (state.phase === 'CHOOSING_TRUMP' || canHumanPlay)
+      (state.phase === 'CHOOSING_TRUMP' || isSouthTurnStage)
     ) {
       playStageBeatSequence(activeStageLines, stageBeatIndex - 1);
       return;
@@ -1160,11 +1320,11 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     restoreCheckpoint(prevCp, trimmed);
   }, [
     activeStageLines,
-    canHumanPlay,
     clearDialogueTimers,
     enterIntroAtBeat,
     introActive,
     introBeatIndex,
+    isSouthTurnStage,
     narrativePauseLineId,
     nudgeOverride,
     playStageBeatSequence,
@@ -1221,7 +1381,8 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       ? TUTORIAL_COACH_LINE_BY_ID.get(activeLineId) ?? null
       : null;
 
-    const isAtFinalBeat = stageBeatIndex >= activeStageLines.length - 1;
+    const isAtFinalBeat =
+      activeStageLines.length > 0 && stageBeatIndex >= activeStageLines.length - 1;
     const canSkipForward =
       nudgeOverride === null && (!isAtFinalBeat || narrativePauseLineId !== null);
     const canGoPrev =
@@ -1235,7 +1396,9 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       mood: nudgeOverride ? nudgeOverride.mood : ('normal' as CoachBubbleMood),
       canGoPrev,
       canSkipForward,
-      isOnFinalPromptBeat: isAtFinalBeat || nudgeOverride !== null,
+      isOnFinalPromptBeat:
+        (isAtFinalBeat && narrativePauseLineId === null) ||
+        nudgeOverride !== null,
     };
   }, [
     activeStageLines,
@@ -1259,7 +1422,13 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   }, [bubbleModel.line?.lineId, isCoachMuted, playDialogueLine]);
 
   const handleToggleCoachMute = useCallback(() => {
-    setIsCoachMuted((prev) => !prev);
+    setIsCoachMuted((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsLineDelivering(false);
+      }
+      return next;
+    });
   }, []);
 
   const handleRequestExit = useCallback(() => {
@@ -1311,27 +1480,26 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     [introActive, introDisplayHakemSeat, state]
   );
 
-  // Pointer guide appears automatically on the final beat of Trump Selection / each Trick
+  // Pointer guide appears ONLY AFTER Beat 2 finishes speaking AND target is already lit!
   let pointerMode: TutorialPointerMode = 'none';
-  if (
-    !introActive &&
-    state.phase === 'CHOOSING_TRUMP' &&
-    !isShufflingAnim &&
-    !isDealingAnim &&
-    !isSortingAnim &&
-    bubbleModel.isOnFinalPromptBeat
-  ) {
+  if (canInteractWithTrump && isTrumpActionBeat) {
     pointerMode = 'tap-trump';
   } else if (
-    !introActive &&
     canHumanPlay &&
-    expectedSouthCardId &&
+    pointerTargetCardId &&
     currentTrickSpec &&
-    !isDraggingCard &&
-    bubbleModel.isOnFinalPromptBeat
+    !isDraggingCard
   ) {
     pointerMode = currentTrickSpec.pointerMode;
   }
+
+  // Keep unused internal rewind/mute helpers cleanly referenced so TS stays strict
+  void isCoachSpeaking;
+  void isCoachMuted;
+  void handlePrevStep;
+  void handleSkipForward;
+  void handleReplayCoachVoice;
+  void handleToggleCoachMute;
 
   const tutorialSeatPlayers: Record<Seat, OnlineSeatPlayerMeta> = useMemo(
     () => ({
@@ -1359,45 +1527,45 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
     [playerAvatarSrc, playerName]
   );
 
-  const northCoachSlot = useMemo(
+  const highlightPartner =
+    audioReady &&
+    introActive &&
+    Boolean(TUTORIAL_INTRO_BEATS[introBeatIndex]?.highlightPartner);
+
+  const northAvatarRing = useMemo(
     () => (
-      <CoachSpeechBubble
-        line={bubbleModel.line}
-        isSpeaking={isCoachSpeaking}
-        isMuted={isCoachMuted}
-        mood={bubbleModel.mood}
-        canGoPrev={bubbleModel.canGoPrev}
-        canSkipForward={bubbleModel.canSkipForward}
-        onPrev={handlePrevStep}
-        onSkipForward={handleSkipForward}
-        onReplayVoice={handleReplayCoachVoice}
-        onToggleMute={handleToggleCoachMute}
+      <ParvinVoiceRing
+        active={audioReady && isCoachSpeaking}
+        highlightPartner={highlightPartner}
         reducedMotion={reducedMotion}
       />
     ),
-    [
-      bubbleModel.canGoPrev,
-      bubbleModel.canSkipForward,
-      bubbleModel.line,
-      bubbleModel.mood,
-      handlePrevStep,
-      handleReplayCoachVoice,
-      handleSkipForward,
-      handleToggleCoachMute,
-      isCoachMuted,
-      isCoachSpeaking,
-      reducedMotion,
-    ]
+    [audioReady, highlightPartner, isCoachSpeaking, reducedMotion]
+  );
+
+  const northCoachSlot = useMemo(
+    () => (
+      <CoachSpeechBubble
+        line={audioReady ? bubbleModel.line : null}
+        mood={bubbleModel.mood}
+        reducedMotion={reducedMotion}
+      />
+    ),
+    [audioReady, bubbleModel.line, bubbleModel.mood, reducedMotion]
   );
 
   const tutorialConfig: HokmTutorialTableConfig = useMemo(
     () => ({
-      allowedTrumpSuit: TUTORIAL_TRUMP_SUIT,
+      // Beat 1: null (all 4 suits neutral & locked). Beat 2: Hearts lights up immediately!
+      allowedTrumpSuit: isTrumpActionBeat ? TUTORIAL_TRUMP_SUIT : null,
       onWrongTrumpAttempt: triggerWrongTrumpEscalation,
-      highlightCardId: expectedSouthCardId,
+      trumpInteractionLocked: !canInteractWithTrump,
+      // Beat 1: null (no card lit). Beat 2: target card lights up immediately while speaking!
+      highlightCardId: highlightedSouthCardId,
       onWrongCardAttempt: triggerWrongCardEscalation,
       onCardDragActiveChange: setIsDraggingCard,
       northCoachSlot,
+      northAvatarRing,
       hideInGameMenus: true,
       hideDefaultMatchModal: true,
       exitModalCopy: {
@@ -1408,7 +1576,10 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
       },
     }),
     [
-      expectedSouthCardId,
+      canInteractWithTrump,
+      highlightedSouthCardId,
+      isTrumpActionBeat,
+      northAvatarRing,
       northCoachSlot,
       triggerWrongCardEscalation,
       triggerWrongTrumpEscalation,
@@ -1416,7 +1587,42 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
   );
 
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-black">
+      {/* Fullscreen black audio preloader (0% -> 100%) before entering the tutorial */}
+      <AnimatePresence>
+        {!audioReady && (
+          <motion.div
+            key="tutorial-audio-preloader"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0.08 : 0.32, ease: 'easeOut' }}
+            dir="rtl"
+            data-testid="tutorial-audio-preloader"
+            className="fixed inset-0 z-[95] bg-[#000000] flex flex-col items-center justify-center px-6 select-none"
+          >
+            <div className="w-full max-w-[240px] flex flex-col items-center gap-4">
+              <span
+                className="text-4xl sm:text-5xl font-black tracking-tight text-[#F6E3B4] tabular-nums"
+                data-testid="tutorial-audio-load-percent"
+              >
+                {toPersianDigits(audioLoadPercent)}٪
+              </span>
+              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+                <motion.div
+                  initial={{ width: '0%' }}
+                  animate={{ width: `${audioLoadPercent}%` }}
+                  transition={{ duration: 0.14, ease: 'easeOut' }}
+                  className="h-full rounded-full bg-gradient-to-l from-[#FDE68A] via-[#E5B84B] to-[#C89B3C]"
+                />
+              </div>
+              <span className="text-xs font-medium text-white/55">
+                در حال آماده‌سازی صداهای آموزش...
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <HokmTable
         state={tableDisplayState}
         visibleHandCounts={visibleHandCounts}
@@ -1453,10 +1659,10 @@ export const HokmTutorialGame: React.FC<HokmTutorialGameProps> = ({
         onNewMatch={restartTutorialFromIntro}
       />
 
-      {/* GPU-composited pointing / dragging hand animation */}
+      {/* GPU-composited pointing / dragging hand animation (finger-only) */}
       <TutorialPointerGuide
         mode={pointerMode}
-        targetCardId={expectedSouthCardId}
+        targetCardId={pointerTargetCardId}
         targetTrumpSuit={TUTORIAL_TRUMP_SUIT}
         reducedMotion={reducedMotion}
       />

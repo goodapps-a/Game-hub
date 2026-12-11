@@ -11,7 +11,7 @@
  *   for static shell + offline Hokm practice without faking online availability.
  */
 
-const CACHE_VERSION = 'eyvan-static-v3';
+const CACHE_VERSION = 'eyvan-static-v5';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const STATIC_ASSET_CACHE = `${CACHE_VERSION}-assets`;
 const VALID_CACHES = new Set([APP_SHELL_CACHE, STATIC_ASSET_CACHE]);
@@ -26,7 +26,7 @@ const APP_SHELL_URLS = [
 ];
 
 // Paths that MUST ALWAYS bypass the Service Worker completely
-// (includes `/decks/` and `/r2/decks/` so external card decks are stored solely in IndexedDB without double-caching)
+// (includes `/decks/`, `/r2/decks/`, and `/audio/tutorial/` so those assets are stored solely in IndexedDB/Cache API without double-caching or background re-downloads)
 const BYPASS_PATH_PREFIXES = [
   '/api/',
   '/ws/',
@@ -37,6 +37,7 @@ const BYPASS_PATH_PREFIXES = [
   '/cdn-cgi/',
   '/decks/',
   '/r2/decks/',
+  '/audio/tutorial/',
   '/assets/aistudio/',
   '/@vite/',
   '/@react-refresh',

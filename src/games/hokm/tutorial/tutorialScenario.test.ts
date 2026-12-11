@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   chooseTrumpSuit,
   collectCompletedTrick,
@@ -10,6 +12,7 @@ import {
   startShufflingHand,
 } from '../engine/gameEngine';
 import {
+  TUTORIAL_ALL_AUDIO_LINE_IDS,
   TUTORIAL_CARD_WRONG_STRIKE_2,
   TUTORIAL_CARD_WRONG_STRIKE_3,
   TUTORIAL_COACH_LINE_BY_ID,
@@ -24,13 +27,19 @@ import {
 } from './tutorialScenario';
 
 test('tutorial intro, trump beats, and escalating 3-strike lines are all defined', () => {
-  assert.equal(TUTORIAL_INTRO_BEATS.length, 6);
+  assert.equal(TUTORIAL_INTRO_BEATS.length, 7);
   for (const beat of TUTORIAL_INTRO_BEATS) {
     assert.ok(
       TUTORIAL_COACH_LINE_BY_ID.has(beat.lineId),
       `Missing intro beat line ${beat.lineId}`
     );
   }
+  assert.ok(
+    TUTORIAL_INTRO_BEATS.some(
+      (b) => b.lineId === 'intro_02_partner' && b.highlightPartner === true
+    ),
+    'Intro should include partner explanation beat highlighting Parvin'
+  );
   assert.ok(
     TUTORIAL_INTRO_BEATS.some((b) => b.crownMode === 'rotate'),
     'Intro should include rotating Hakem crown beat'
@@ -141,4 +150,33 @@ test('deterministic Hokm tutorial plays cleanly through all 9 tricks to 7-2 vict
       `Missing prefetch line ${lineId}`
     );
   }
+});
+
+test('all 37 static compressed tutorial MP3 files exist and trick 4 distinguishes high-heart taps', () => {
+  const trick4 = TUTORIAL_SCRIPTED_TRICKS[3];
+  assert.equal(trick4?.wrongStrike1SameSuitLineId, 'tut_wrong_trick4_high_heart');
+  assert.ok(TUTORIAL_COACH_LINE_BY_ID.has('tut_wrong_trick4_high_heart'));
+
+  assert.equal(TUTORIAL_ALL_AUDIO_LINE_IDS.length, 37);
+  const audioDir = path.resolve(process.cwd(), 'public/audio/tutorial');
+  let totalBytes = 0;
+  for (const lineId of TUTORIAL_ALL_AUDIO_LINE_IDS) {
+    assert.ok(
+      TUTORIAL_COACH_LINE_BY_ID.has(lineId),
+      `Audio line ${lineId} missing from TUTORIAL_COACH_LINE_BY_ID`
+    );
+    const mp3Path = path.join(audioDir, `${lineId}.mp3`);
+    assert.ok(fs.existsSync(mp3Path), `Missing bundled tutorial MP3: ${mp3Path}`);
+    const stat = fs.statSync(mp3Path);
+    totalBytes += stat.size;
+    assert.ok(
+      stat.size > 5000,
+      `Bundled tutorial MP3 ${lineId}.mp3 looks truncated (${stat.size} bytes)`
+    );
+  }
+  // All 37 studio-clear 64kbps voice clips combined stay comfortably under 2.2 MB
+  assert.ok(
+    totalBytes < 2.2 * 1024 * 1024,
+    `Bundled tutorial audio is too large (${totalBytes} bytes)`
+  );
 });

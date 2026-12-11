@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { motion } from 'motion/react';
 import { Card, HandOutcome, Seat, TeamId } from '../engine/types';
 import {
   computeCardVisualTransform,
   createCardTossSimulation,
   stepCardTossSimulation,
 } from '../engine/cardTossPhysics';
-import { toPersianDigits } from '../../../platform/theme/tokens';
 import { PlayingCard } from './PlayingCard';
 import { hokmSound } from '../audio/soundEffects';
 
@@ -15,30 +13,9 @@ interface HandResetTableAnimationProps {
   remainingHands: Record<Seat, readonly Card[]>;
   seatDeckMap: Record<Seat, string>;
   seatCardBackMap: Record<Seat, string | undefined>;
-  targetScoreRect: { x: number; y: number } | null;
+  targetScoreRect?: { x: number; y: number } | null;
   reducedMotion: boolean;
   onScoreLanded?: (winnerTeam: TeamId) => void;
-}
-
-function buildQuadraticBezierSamples(
-  x0: number,
-  y0: number,
-  cx: number,
-  cy: number,
-  x1: number,
-  y1: number,
-  steps = 10
-): { xs: number[]; ys: number[] } {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const rawT = i / steps;
-    const t = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
-    const inv = 1 - t;
-    xs.push(inv * inv * x0 + 2 * inv * t * cx + t * t * x1);
-    ys.push(inv * inv * y0 + 2 * inv * t * cy + t * t * y1);
-  }
-  return { xs, ys };
 }
 
 export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = ({
@@ -46,7 +23,6 @@ export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = (
   remainingHands,
   seatDeckMap,
   seatCardBackMap,
-  targetScoreRect,
   reducedMotion,
   onScoreLanded,
 }) => {
@@ -114,10 +90,11 @@ export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = (
     let shuffleSoundPlayed = false;
     let lastSlapAt = 0;
 
-    const tScoreLand = window.setTimeout(() => {
+    // Trigger scoreboard number shine & chime promptly without any flying "+1" pill
+    const tScoreShine = window.setTimeout(() => {
       hokmSound.playScoreOrbLand(isMyWin);
       onScoreLanded?.(outcome.winningTeam);
-    }, reducedMotion ? 160 : 1240);
+    }, reducedMotion ? 120 : 380);
 
     const applyDomTransforms = () => {
       const riffleStartMs = sim.gatherStartMs + sim.gatherDurationMs + 130;
@@ -162,7 +139,7 @@ export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = (
         applyDomTransforms();
       }, 280);
       return () => {
-        window.clearTimeout(tScoreLand);
+        window.clearTimeout(tScoreShine);
         window.clearTimeout(tEnd);
       };
     }
@@ -203,37 +180,9 @@ export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = (
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(tScoreLand);
+      window.clearTimeout(tScoreShine);
     };
   }, [isMyWin, onScoreLanded, outcome.winningTeam, reducedMotion, simBundle]);
-
-  // Smooth quadratic Bézier trajectory from table center to the winning team's match score box
-  const centerX = typeof window !== 'undefined' ? window.innerWidth / 2 : 0;
-  const centerY = typeof window !== 'undefined' ? window.innerHeight * 0.48 : 0;
-  const scoreDx = targetScoreRect
-    ? targetScoreRect.x - centerX
-    : isMyWin
-      ? 92
-      : -92;
-  const scoreDy = targetScoreRect
-    ? targetScoreRect.y - centerY
-    : -Math.min(280, centerY * 0.85);
-
-  const badgeArc = useMemo(
-    () =>
-      buildQuadraticBezierSamples(
-        0,
-        0,
-        scoreDx * 0.35 + (isMyWin ? 28 : -28),
-        scoreDy * 0.46 - 32,
-        scoreDx,
-        scoreDy,
-        10
-      ),
-    [isMyWin, scoreDx, scoreDy]
-  );
-
-  const pointsText = `+${toPersianDigits(outcome.pointsAwarded)}`;
 
   return (
     <div
@@ -266,39 +215,6 @@ export const HandResetTableAnimation: React.FC<HandResetTableAnimationProps> = (
           </div>
         ))}
       </div>
-
-      {/* Glowing flying match score badge (+1 / +2 / +3) rising smoothly above the scattered cards into scoreboard */}
-      <motion.div
-        data-testid="flying-match-score-badge"
-        initial={{
-          x: 0,
-          y: 0,
-          scale: 0.45,
-          opacity: 0,
-        }}
-        animate={{
-          x: badgeArc.xs,
-          y: badgeArc.ys,
-          scale: [0.45, 1.48, 1.34, 1.16, 0.96, 0.74, 0.54, 0.4, 0.28, 0.2, 0.15],
-          opacity: [0, 1, 1, 1, 1, 1, 1, 0.94, 0.76, 0.35, 0],
-        }}
-        transition={{
-          delay: reducedMotion ? 0 : 0.38,
-          duration: reducedMotion ? 0.24 : 0.92,
-          ease: 'linear',
-        }}
-        className="absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 z-[55]"
-      >
-        <div
-          className={`px-4 py-2 rounded-full border-2 font-black text-2xl sm:text-3xl tabular-nums shadow-2xl ${
-            isMyWin
-              ? 'bg-gradient-to-b from-[#FEF08A] via-[#F3D179] to-[#D97706] border-[#FFFBEB] text-[#0A1815] shadow-[0_0_38px_rgba(243,209,121,0.95)]'
-              : 'bg-gradient-to-b from-[#FCA5A5] via-[#EF4444] to-[#991B1B] border-[#FEE2E2] text-white shadow-[0_0_38px_rgba(239,68,68,0.9)]'
-          }`}
-        >
-          {pointsText}
-        </div>
-      </motion.div>
     </div>
   );
 };

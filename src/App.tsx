@@ -61,6 +61,7 @@ import {
   sendPresenceOffline,
 } from './platform/social/socialClient';
 import {
+  DEFAULT_GLOBAL_CLASSIC_DECK_ID,
   DeckRegistry,
   EYVAN_CLASSIC_DECK_ID,
   deckRuntime,
@@ -283,7 +284,7 @@ export default function App() {
           customAvatarUrl: next.customAvatarUrl ?? null,
           customBannerUrl: null,
           equippedTableSkinId: next.equippedTableSkinId ?? 'tt-traditional',
-          equippedDeckId: next.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID,
+          equippedDeckId: next.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID,
           equippedCardBackId: next.equippedCardBackId ?? 'cb-shamsa',
           equippedAvatarFrameId: next.equippedAvatarFrameId,
           equippedBadgeId: next.equippedBadgeId,
@@ -310,7 +311,7 @@ export default function App() {
         ownedShopItemIds: inv.ownedItemIds,
         equippedSlots: inv.equippedSlots,
         equippedTableSkinId: inv.equippedSlots.table_skin ?? 'tt-traditional',
-        equippedDeckId: pub.deckId || EYVAN_CLASSIC_DECK_ID,
+        equippedDeckId: pub.deckId || DEFAULT_GLOBAL_CLASSIC_DECK_ID,
         equippedCardBackId: pub.cardBackId ?? 'cb-shamsa',
         equippedAvatarFrameId: pub.avatarFrameId ?? undefined,
         equippedBadgeId: pub.badgeId ?? undefined,
@@ -320,7 +321,7 @@ export default function App() {
         customBannerUrl: null,
       }));
       if (pub.deckId && pub.deckId !== EYVAN_CLASSIC_DECK_ID) {
-        void deckRuntime.activateDeck(pub.deckId);
+        void deckRuntime.ensureDeckReady(pub.deckId);
       }
     },
     [updateProfile]
@@ -527,23 +528,11 @@ export default function App() {
     eyvanBgMusic.init();
   }, []);
 
-  // Initialize Multi-Deck catalog & preload the persisted equipped deck (falling back cleanly if evicted)
+  // Initialize Multi-Deck catalog & automatically download/activate the default or persisted equipped deck
   useEffect(() => {
-    let active = true;
-    const savedDeckId = profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID;
+    const savedDeckId = profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID;
     void DeckRegistry.fetchCatalog();
-    void deckRuntime.activateDeck(savedDeckId).then((res) => {
-      if (!active) return;
-      if (res.fallbackUsed && savedDeckId !== EYVAN_CLASSIC_DECK_ID) {
-        updateProfile((prev) => ({
-          ...prev,
-          equippedDeckId: EYVAN_CLASSIC_DECK_ID,
-        }));
-      }
-    });
-    return () => {
-      active = false;
-    };
+    void deckRuntime.ensureDeckReady(savedDeckId);
   }, []);
 
   // Track active text input so floating FAB stays out of the way of mobile keyboard
@@ -894,9 +883,9 @@ export default function App() {
       if (!def || !def.isEquippable || !def.slot) return;
 
       if (def.deckId) {
-        const res = await deckRuntime.activateDeck(def.deckId);
+        const res = await deckRuntime.activateOrAutoInstallDeck(def.deckId);
         if (res.fallbackUsed && def.deckId !== EYVAN_CLASSIC_DECK_ID) {
-          showShopNotice('برای فعال‌سازی این دست ورق ابتدا باید بسته‌ی آن دانلود شود.');
+          showShopNotice('دریافت فایل‌های این دست ورق ناموفق بود. لطفا اتصال اینترنت را بررسی کنید.');
           return;
         }
       }
@@ -978,7 +967,7 @@ export default function App() {
 
       updateProfile((prev) => {
         const nextSlots = { ...(prev.equippedSlots ?? DEFAULT_EQUIPPED_SLOTS) };
-        if (slot === 'card_deck') nextSlots.card_deck = 'deck-eyvan-classic';
+        if (slot === 'card_deck') nextSlots.card_deck = 'deck-public-domain-cc0';
         else if (slot === 'card_back') nextSlots.card_back = 'cb-shamsa';
         else if (slot === 'table_skin') nextSlots.table_skin = 'tt-traditional';
         else if (slot === 'banner') nextSlots.banner = 'af-banner-royal';
@@ -989,7 +978,7 @@ export default function App() {
           ...prev,
           equippedSlots: nextSlots,
           equippedTableSkinId: nextSlots.table_skin ?? 'tt-traditional',
-          equippedDeckId: pub.deckId || EYVAN_CLASSIC_DECK_ID,
+          equippedDeckId: pub.deckId || DEFAULT_GLOBAL_CLASSIC_DECK_ID,
           equippedCardBackId: pub.cardBackId ?? 'cb-shamsa',
           equippedAvatarFrameId: pub.avatarFrameId ?? undefined,
           equippedBadgeId: pub.badgeId ?? undefined,
@@ -1110,7 +1099,7 @@ export default function App() {
   const handleSelectDeck = useCallback(
     async (deckId: string) => {
       showShopNotice(null);
-      const res = await deckRuntime.activateDeck(deckId);
+      const res = await deckRuntime.activateOrAutoInstallDeck(deckId);
       const targetDeckId = res.activatedDeckId;
       const deckItemId = toDeckItemId(targetDeckId);
 
@@ -1365,7 +1354,7 @@ export default function App() {
           username={profile.username}
           avatarCode={profile.avatarCode}
           tableSkinId={profile.equippedTableSkinId}
-          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          deckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
           ownedItemIds={profile.ownedShopItemIds}
@@ -1425,7 +1414,7 @@ export default function App() {
             PLATFORM_ASSETS.userAvatar
           }
           tableSkinId={profile.equippedTableSkinId}
-          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          deckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
           ownedItemIds={profile.ownedShopItemIds}
@@ -1484,7 +1473,7 @@ export default function App() {
             PLATFORM_ASSETS.userAvatar
           }
           tableSkinId={profile.equippedTableSkinId}
-          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          deckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
           soundEnabled={effectiveSfxEnabled}
@@ -1517,7 +1506,7 @@ export default function App() {
             PLATFORM_ASSETS.userAvatar
           }
           tableSkinId={profile.equippedTableSkinId}
-          deckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          deckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
           cardBackId={profile.equippedCardBackId}
           gameEffectId={profile.equippedGameEffectId}
           ownedItemIds={profile.ownedShopItemIds}
@@ -1560,7 +1549,7 @@ export default function App() {
           equippedSlots={profile.equippedSlots}
           equippedTableSkinId={profile.equippedTableSkinId}
           equippedBannerCode={profile.bannerCode}
-          equippedDeckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+          equippedDeckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
           shopTestMode={shopTestMode}
           shopNotice={shopNotice}
           onPurchaseItem={handlePurchaseShopItem}
@@ -1704,7 +1693,7 @@ export default function App() {
               equippedSlots={profile.equippedSlots}
               equippedTableSkinId={profile.equippedTableSkinId}
               equippedBannerCode={profile.bannerCode}
-              equippedDeckId={profile.equippedDeckId ?? EYVAN_CLASSIC_DECK_ID}
+              equippedDeckId={profile.equippedDeckId ?? DEFAULT_GLOBAL_CLASSIC_DECK_ID}
               shopTestMode={shopTestMode}
               shopNotice={shopNotice}
               onPurchaseItem={handlePurchaseShopItem}
